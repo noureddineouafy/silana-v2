@@ -41,20 +41,21 @@
   "dependencies": {
     "awesome-phonenumber": "^2.68.0",
     "axios": "^1.6.0",
-    "yt-search": "*",
     "baileys": "7.2.4",
     "better-sqlite3": "^12.5.0",
     "chalk": "^5.0.0",
-    "node-fetch": "*",
     "cheerio": "^1.1.2",
-    "file-type": "^17.1.1",
     "crypto": "*",
+    "file-type": "^17.1.1",
     "fluent-ffmpeg": "^2.1.3",
     "image-size": "^2.0.2",
     "link-preview-js": "^3.2.0",
     "moment-timezone": "^0.5.33",
+    "node-fetch": "*",
     "node-webpmux": "^3.2.1",
-    "syntax-error": "^1.4.0"
+    "syntax-error": "^1.4.0",
+    "yt-search": "*",
+    "sharp": "^0.35.5"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
