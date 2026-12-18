@@ -1,28 +1,42 @@
-
 import os from 'os'
+import fs from 'fs'
+import path from 'path'
+import { fileURLToPath } from 'url'
 
-const VERSION_TAG = 'menu v14'
+const VERSION_TAG = 'menu v15'
 const NEW_DAYS = 30
 const STATUS_CACHE_MS = 5 * 60 * 1000
 
 const ART_URL = 'https://i.postimg.cc/15X5MxMs/1001575716-14-mr45.jpg'
+// 2026-12-13: artwork is stored locally (app/Ns/menu-art.jpg) so the menu
+// never depends on fetching postimg through the flaky egress proxy.
+// Remote fetch remains only as a one-time refill if the local file is gone.
+const ART_LOCAL = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'Ns', 'menu-art.jpg')
 const ART_CACHE_MS = 6 * 60 * 60 * 1000
 const ART_RETRY_MS = 10 * 60 * 1000
 let artCache = { at: 0, buf: null }
 async function getArtwork() {
 	if (artCache.buf && Date.now() - artCache.at < ART_CACHE_MS) return artCache.buf
+	try {
+		const buf = fs.readFileSync(ART_LOCAL)
+		if (buf.length > 10000 && buf.length < 5 * 1024 * 1024) {
+			artCache = { at: Date.now(), buf }
+			return buf
+		}
+	} catch {}
 	if (!artCache.buf && artCache.at && Date.now() - artCache.at < ART_RETRY_MS) return null
 	try {
-		const res = await fetch(ART_URL, { signal: AbortSignal.timeout(8000) })
+		const res = await fetch(ART_URL, { signal: AbortSignal.timeout(15000) })
 		if (!res.ok) throw new Error('HTTP ' + res.status)
 		const type = res.headers.get('content-type') || ''
 		if (!type.startsWith('image/')) throw new Error('not an image (' + type + ')')
 		const buf = Buffer.from(await res.arrayBuffer())
 		if (buf.length < 10000 || buf.length > 5 * 1024 * 1024) throw new Error('bad size ' + buf.length)
+		try { fs.mkdirSync(path.dirname(ART_LOCAL), { recursive: true }); fs.writeFileSync(ART_LOCAL, buf) } catch {}
 		artCache = { at: Date.now(), buf }
 		return buf
 	} catch (e) {
-		console.error('menu v14: artwork fetch failed (menu continues without it):', e && e.message ? e.message : e)
+		console.error('menu v15: artwork fetch failed (menu continues without it):', e && e.message ? e.message : e)
 		artCache = { at: Date.now(), buf: null }
 		return null
 	}
@@ -41,12 +55,106 @@ function toBoldUnicode(str) {
 	return String(str == null ? '' : str).split('').map(c => bold[c] || c).join('')
 }
 
+// Bidi-proof framing (v15): every line is an LTR isolate (LRI..PDI) so the
+// frame border never flips right, and each Arabic run gets its own FSI..PDI
+// isolate so labels/commands/punctuation keep their visual order inside the
+// LTR line. Arabic and English rows align identically.
+const ARABIC_RUN = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]+(?:[ _][\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]+)*/g
+function bidiFrame(text) {
+	return String(text == null ? '' : text).split('\n')
+		.map(line => '\u2066' + line.replace(/^\u200E/, '').replace(ARABIC_RUN, s => '\u2068' + s + '\u2069') + '\u2069')
+		.join('\n')
+}
+
+// --- Smarter menu (2026-12-09): search normalization + per-user usage ---
+// Arabic-insensitive matching: diacritics/tatweel dropped, hamza/taa/yaa
+// variants folded, so «صورة» finds «صوره» and vice versa. Latin lowercased.
+function normalizeSearch(s) {
+	return String(s == null ? '' : s)
+		.toLowerCase()
+		.replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+		.replace(/[أإآٱ]/g, 'ا')
+		.replace(/ة/g, 'ه')
+		.replace(/ى/g, 'ي')
+		.replace(/ؤ/g, 'و')
+		.replace(/ئ/g, 'ي')
+		.trim()
+}
+// Literal command names from handler.command (RegExp / array / string).
+function commandNamesOf(p) {
+	const out = []
+	const push = (v) => { if (typeof v !== 'string' && typeof v !== 'number') return; const s = String(v).trim(); if (s) out.push(s) }
+	try {
+		const c = p && p.command
+		if (c instanceof RegExp) {
+			for (const part of c.source.replace(/^\^/, '').replace(/\$$/, '').split('|')) {
+				const name = part.replace(/[()?:]/g, '').replace(/\\(.)/g, '$1').trim()
+				if (name && !/[[\]{}*+.]/.test(name)) push(name)
+			}
+		} else if (Array.isArray(c)) c.forEach(push)
+		else if (c != null) push(c)
+	} catch {}
+	return [...new Set(out)]
+}
+// Per-user usage written by the passive tracker (item 10) to
+// app/data/usage-stats.json: {users:{<senderJid>:{commands:{<cmd>:count}}}}.
+// Read defensively: missing/corrupt/partial file simply means no section.
+const USAGE_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data', 'usage-stats.json')
+let usageCache = { stamp: '', data: null }
+function readUsageStats() {
+	try {
+		const st = fs.statSync(USAGE_FILE)
+		const stamp = st.mtimeMs + ':' + st.size
+		if (usageCache.stamp === stamp) return usageCache.data
+		if (st.size > 8 * 1024 * 1024) { usageCache = { stamp, data: null }; return null }
+		const parsed = JSON.parse(fs.readFileSync(USAGE_FILE, 'utf8'))
+		const data = (parsed && typeof parsed === 'object' && parsed.users && typeof parsed.users === 'object') ? parsed : null
+		usageCache = { stamp, data }
+		return data
+	} catch { return null }
+}
+function topCommandsFor(m, limit = 5) {
+	try {
+		const stats = readUsageStats()
+		if (!stats) return []
+		const sender = String((m && m.sender) || '')
+		const participant = String((m && m.key && m.key.participant) || (m && m.participant) || '')
+		const keys = new Set([sender, participant].filter(Boolean))
+		for (const jid of [sender, participant]) {
+			const digits = jid.split('@')[0].replace(/\D/g, '')
+			if (digits) {
+				keys.add(digits)
+				keys.add(digits + '@s.whatsapp.net')
+				keys.add(digits + '@lid')
+			}
+		}
+		const merged = {}
+		for (const key of keys) {
+			const entry = stats.users[key]
+			const cmds = entry && typeof entry === 'object' ? entry.commands : null
+			if (!cmds || typeof cmds !== 'object') continue
+			for (const [cmd, val] of Object.entries(cmds)) {
+				const n = typeof val === 'number' ? val : (val && typeof val.count === 'number' ? val.count : 0)
+				const name = String(cmd || '').replace(/^[.!/#]+/, '').trim()
+				if (name && n > 0) merged[name] = (merged[name] || 0) + n
+			}
+		}
+		return Object.entries(merged)
+			.map(([cmd, count]) => ({ cmd, count }))
+			.sort((a, b) => b.count - a.count || a.cmd.localeCompare(b.cmd))
+			.slice(0, limit)
+	} catch { return [] }
+}
+
 const categoryColors = {
-	main: '🔵', ai: '🟣', downloader: '🟢', uploader: '🟢',
+	main: '🔵', airich: '🟣', ai: '🟣', downloader: '🟢', uploader: '🟢',
 	editor: '🟠', sticker: '🟡', tools: '⚪', infobot: '🔵',
 	group: '🟢', owner: '🔴', games: '🟤', morocco: '🟢', other: '⚫',
 	calls: '🟣', education: '🟢', fun: '🟡', search: '🔵',
 	maps: '🟢', audio: '🟣', tv: '🔵', video: '🟠',
+	converter: '🔵', image: '🟠', maker: '🟡', news: '🔴',
+	sport: '🟢', diagnostic: '⚪', islamic: '🟢', internet: '🔵',
+	database: '⚫', channel: '🟣', nostalgia: '🟤',
 	internet: '⚪', islamic: '🟢', database: '⚫', channel: '🟢',
 	nostalgia: '🟡',
 }
@@ -64,7 +172,7 @@ const translations = {
 		discoverRow: 'Discover a Feature', discoverDesc: 'A random feature, explained',
 		searchRow: 'Search Commands', searchDesc: 'Type .menu + a word, e.g. .menu tv',
 		requestRow: 'Request a Feature', requestDesc: 'Your idea goes straight to the owner',
-		searchTitle: 'Search results for', searchNone: 'No command matches that word. Try another word, or open the full menu.',
+		mostUsed: 'Your Most Used', searchMore: '…and more', searchTitle: 'Search results for', searchNone: 'No command matches that word. Try another word, or open the full menu.',
 		searchHint: '🔍 *Search*\nType .menu followed by a word and I will find the commands for you.\nExample: .menu tv',
 		discoverTitle: '🎲 *Discover a feature*',
 		discoverIn: 'Section',
@@ -102,7 +210,7 @@ const translations = {
 		discoverRow: 'اكتشف ميزة', discoverDesc: 'ميزة عشوائية مع الشرح',
 		searchRow: 'بحث في الأوامر', searchDesc: 'اكتب .menu + كلمة، مثال: .menu tv',
 		requestRow: 'طلب ميزة', requestDesc: 'فكرتك توصل مباشرة للمالك',
-		searchTitle: 'نتائج البحث عن', searchNone: 'لا يوجد أمر يطابق هذه الكلمة. جرب كلمة أخرى أو افتح القائمة الكاملة.',
+		mostUsed: 'الأكثر استعمالاً عندك', searchMore: '…والمزيد', searchTitle: 'نتائج البحث عن', searchNone: 'لا يوجد أمر يطابق هذه الكلمة. جرب كلمة أخرى أو افتح القائمة الكاملة.',
 		searchHint: '🔍 *بحث*\nاكتب .menu متبوعة بكلمة وسأجد لك الأوامر.\nمثال: .menu tv',
 		discoverTitle: '🎲 *اكتشف ميزة*',
 		discoverIn: 'القسم',
@@ -140,7 +248,7 @@ const translations = {
 		discoverRow: 'Découvrir une fonction', discoverDesc: 'Une fonction au hasard, expliquée',
 		searchRow: 'Rechercher', searchDesc: 'Tapez .menu + un mot, ex. .menu tv',
 		requestRow: 'Demander une fonction', requestDesc: 'Votre idée va droit au propriétaire',
-		searchTitle: 'Résultats pour', searchNone: 'Aucune commande ne correspond à ce mot. Essayez un autre mot ou ouvrez le menu complet.',
+		mostUsed: 'Vos plus utilisés', searchMore: '…et plus', searchTitle: 'Résultats pour', searchNone: 'Aucune commande ne correspond à ce mot. Essayez un autre mot ou ouvrez le menu complet.',
 		searchHint: '🔍 *Recherche*\nTapez .menu suivi d\'un mot et je trouverai les commandes.\nExemple : .menu tv',
 		discoverTitle: '🎲 *Découvrez une fonction*',
 		discoverIn: 'Section',
@@ -168,9 +276,10 @@ const translations = {
 	},
 }
 
-const TAG_ORDER = ['main', 'ai', 'calls', 'downloader', 'uploader', 'editor', 'sticker', 'tools', 'education', 'morocco', 'islamic', 'games', 'fun', 'group', 'search', 'maps', 'tv', 'video', 'audio', 'internet', 'database', 'channel', 'nostalgia', 'infobot', 'owner', 'other']
+const TAG_ORDER = ['main', 'airich', 'ai', 'calls', 'downloader', 'uploader', 'editor', 'sticker', 'tools', 'education', 'morocco', 'islamic', 'games', 'fun', 'group', 'search', 'maps', 'tv', 'video', 'audio', 'internet', 'database', 'channel', 'nostalgia', 'infobot', 'owner', 'other']
 const TAG_STYLE = {
 	main: { title: 'Main Menu', emoji: '🏠' },
+	airich: { title: 'AI Rich WhatsApp', emoji: '✦' },
 	ai: { title: 'AI Menu', emoji: '🤖' },
 	calls: { title: 'Calls Menu', emoji: '📞' },
 	downloader: { title: 'Downloader Menu', emoji: '📥' },
@@ -195,6 +304,12 @@ const TAG_STYLE = {
 	nostalgia: { title: 'Nostalgia Menu', emoji: '🕰️' },
 	infobot: { title: 'Info Menu', emoji: 'ℹ️' },
 	owner: { title: 'Owner Menu', emoji: '👑' },
+	converter: { title: 'Converter Menu', emoji: '🔄' },
+	image: { title: 'Image Menu', emoji: '🖼️' },
+	maker: { title: 'Maker Menu', emoji: '✨' },
+	news: { title: 'News Menu', emoji: '📰' },
+	sport: { title: 'Sport Menu', emoji: '⚽' },
+	diagnostic: { title: 'Diagnostic Menu', emoji: '🩺' },
 	other: { title: 'Other Menu', emoji: '📦' },
 }
 // Duplicate / mistyped tags used by some plugins are merged into one section.
@@ -260,7 +375,7 @@ const handler = async (m, { conn, usedPrefix: _p, command, isOwner, args }) => {
 		}
 		feedbackPending.set(m.chat + '|' + m.sender, { at: Date.now(), kind: teks, lang: earlyLang })
 		if (teks === 'request') {
-			await conn.reply(m.chat, t(earlyLang, 'requestPrompt'), m)
+			await conn.reply(m.chat, bidiFrame(t(earlyLang, 'requestPrompt')), m)
 		} else {
 			await conn.reply(m.chat, '💌 *Feedback*\nWrite your opinion about the bot, or a feature you wish for, and send it as your next message — it goes straight to the owner.\n⏳ You have 5 minutes. Using any command cancels it.', m)
 		}
@@ -281,34 +396,33 @@ const handler = async (m, { conn, usedPrefix: _p, command, isOwner, args }) => {
 
 		const defaultMenu = {
 			before: `
-╭━━━⪩ ${toBoldUnicode(botName)} ⪨━━━⬣
+╭━━━━━━━━━━━━━━━━━━━━⬣
+┃ ✦ ${toBoldUnicode(botName)} ✦
+┃ 🤖 𝐀𝐈 𝐑𝐢𝐜𝐡 𝐖𝐡𝐚𝐭𝐬𝐀𝐩𝐩
+┣━━━━━━━━━━━━━━━━━━━━⬣
 ┃ 👋 ${ucapan()}, %name
-┃ 🔧 ${t(lang, 'prefix')}: %prefix   ✨ v%version
-┃
+┃ %statsline
+┃ 🔧 ${t(lang, 'prefix')}: %prefix ✨ v%version
 ┃ 📅 %week, %date
 ┃ 🌙 %hijri
-┃ ⏱ ${t(lang, 'uptime')}: %uptime
-┃ 💾 ${t(lang, 'ram')}: %ram
+┃ ⏱ ${t(lang, 'uptime')}: %uptime 💾 %ram
 ┃ 📡 ${t(lang, 'status')}: %status
-┃
-┃ 📦 ${t(lang, 'commands')}: %totalcmd | ${t(lang, 'plugins')}: %totalplugins
-┃ 👥 ${t(lang, 'users')}: %rtotalreg/%totalreg
-┃ 👁 ${t(lang, 'views')}: %views
-╰━━━━━━━━━━━━━━━⬣
-%tip
-%readmore`.trim(),
+┃ 📦 ${t(lang, 'commands')}: %totalcmd • ${t(lang, 'plugins')}: %totalplugins
+┃ 👥 ${t(lang, 'users')}: %rtotalreg/%totalreg 👁 ${t(lang, 'views')}: %views
+╰━━━━━━━━━━━━━━━━━━━━⬣
+%tip`.trim(),
 			newBefore: `
-╭━━━⪩ 🆕 ${toBoldUnicode(t(lang, 'whatsNew'))} ⪨━━━⬣
+╭━━━━━━━━━━━━━━━━━━━━⬣
+┃ 🆕 ${toBoldUnicode(t(lang, 'whatsNew'))}
 ┃ ${t(lang, 'newDesc')} ${NEW_DAYS} ${t(lang, 'days')}
-╰━━━━━━━━━━━━━━━⬣
-%readmore`.trim(),
+╰━━━━━━━━━━━━━━━━━━━━⬣`.trim(),
 			topBefore: `
-╭━━━⪩ ⭐ ${toBoldUnicode(t(lang, 'topFeatures'))} ⪨━━━⬣
+╭━━━━━━━━━━━━━━━━━━━━⬣
+┃ ⭐ ${toBoldUnicode(t(lang, 'topFeatures'))}
 ┃ ${t(lang, 'topDesc')}
-╰━━━━━━━━━━━━━━━⬣
-%readmore`.trim(),
-			header: '\n╭─⪩ %emoji %color %category ⪨─ (%count)\n│ %bar',
-			body: '│ %index. %cmd%flags',
+╰━━━━━━━━━━━━━━━━━━━━⬣`.trim(),
+			header: '\n╭─✦ %emoji %color %category ⪨─ %count\n│ %bar',
+			body: '│ %index · %cmd%flags',
 			footer: '╰────────────⬣',
 			after: `\n> ${t(lang, 'tapMenu')}`,
 		}
@@ -326,11 +440,13 @@ const handler = async (m, { conn, usedPrefix: _p, command, isOwner, args }) => {
 				}
 				const isNewBool = now - firstSeenMap[filename] < NEW_DAYS * 86400000
 				const helpList = (Array.isArray(p.help) ? p.help : (p.help != null ? [p.help] : []))
-					.map(h => String(h == null ? '' : h).trim()).filter(Boolean)
+					.filter(h => typeof h === 'string' || typeof h === 'number').map(h => String(h).trim()).filter(Boolean)
 				const tagList = [...new Set((Array.isArray(p.tags) ? p.tags : (p.tags != null ? [p.tags] : []))
 					.map(x => normalizeTag(x)).filter(Boolean))]
 				return {
 					help: helpList,
+					names: commandNamesOf(p),
+					desc: (() => { const d = p.description || p.desc || ''; return typeof d === 'string' ? d : (d && typeof d === 'object' ? Object.values(d).filter(v => typeof v === 'string').join(' ') : '') })(),
 					tags: tagList.length ? tagList : ['other'],
 					prefix: 'customPrefix' in p,
 					limit: p.limit ? '🔒' : '',
@@ -447,10 +563,10 @@ const handler = async (m, { conn, usedPrefix: _p, command, isOwner, args }) => {
 			]
 			let pickerSent = false
 			if (typeof conn.sendButton === 'function') {
-				try { await conn.sendButton(m.chat, { text: t(lang, 'langPrompt'), footer: `${global.namebot || 'SILANA BOT'} • ${VERSION_TAG}`, buttons: langButtons }, { quoted: m }); pickerSent = true } catch (eL) { console.error('menu v14: lang picker failed:', eL && eL.message ? eL.message : eL) }
+				try { await conn.sendButton(m.chat, { text: bidiFrame(t(lang, 'langPrompt')), footer: `${global.namebot || 'SILANA BOT'} • ${VERSION_TAG}`, buttons: langButtons }, { quoted: m }); pickerSent = true } catch (eL) { console.error('menu v15: lang picker failed:', eL && eL.message ? eL.message : eL) }
 			}
 			if (!pickerSent) {
-				await conn.reply(m.chat, t(lang, 'langPrompt') + '\n• ' + _p + command + ' lang ar — العربية\n• ' + _p + command + ' lang en — English\n• ' + _p + command + ' lang fr — Français', m)
+				await conn.reply(m.chat, bidiFrame(t(lang, 'langPrompt')) + '\n• ' + _p + command + ' lang ar — العربية\n• ' + _p + command + ' lang en — English\n• ' + _p + command + ' lang fr — Français', m)
 			}
 			return
 		}
@@ -467,40 +583,63 @@ const handler = async (m, { conn, usedPrefix: _p, command, isOwner, args }) => {
 				const cmdStr = pick.p.prefix ? pick.h : `${_p}${pick.h}`
 				const st = tagStyle(pick.p.tags[0] || 'other')
 				const flags = [pick.p.isNew, pick.p.popular, pick.p.premium, pick.p.limit].filter(Boolean).join(' ')
-				await conn.reply(m.chat, `${t(lang, 'discoverTitle')}\n\n${st.emoji} *${cmdStr}*${flags ? ' ' + flags : ''}\n📂 ${t(lang, 'discoverIn')}: ${st.title}\n\n${t(lang, 'discoverTry')} *${cmdStr}*`, m)
+				await conn.reply(m.chat, bidiFrame(`${t(lang, 'discoverTitle')}\n\n${st.emoji} *${cmdStr}*${flags ? ' ' + flags : ''}\n📂 ${t(lang, 'discoverIn')}: ${st.title}\n\n${t(lang, 'discoverTry')} *${cmdStr}*`), m)
 				return
 			}
 		}
 
-		// v11: 🔍 Search — `.menu search <word>`, `.menu <word>`, or the Search row.
-		const searchTerm = routeWord === 'search' ? rawArgs.slice(6).trim() : (invalidCategory ? rawArgs : '')
+		// 🔍 Search — `.menu <word>` / `.قائمة <كلمة>`, `.menu search <word>`,
+		// or the Search row. Matches command names + help + description +
+		// tags (Arabic-normalized, case-insensitive); multi-word = AND.
+		const displayArgs = ((args || []).join(' ') || '').trim()
+		const searchTerm = routeWord === 'search' ? displayArgs.replace(/^\S+\s*/, '').trim() : (invalidCategory ? displayArgs : '')
 		if (routeWord === 'search' && !searchTerm) {
 			await conn.reply(m.chat, t(lang, 'searchHint'), m)
 			return
 		}
 		if (searchTerm) {
+			const words = normalizeSearch(searchTerm).split(/\s+/).filter(Boolean)
 			const seenCmd = new Set()
 			const matches = []
 			for (const p of help) {
 				if (!isOwner && p.tags.includes('owner')) continue
+				const tagTitles = p.tags.map(tg => tagStyle(tg).title).join(' ')
 				for (const h of p.help) {
-					const hl = h.toLowerCase()
-					if (!hl.includes(searchTerm) && !p.tags.some(tg => tg.includes(searchTerm))) continue
+					const nameOnly = h.split(/\s+/)[0]
+					const haystack = normalizeSearch([nameOnly, ...p.names, h, p.desc, p.tags.join(' '), tagTitles].join(' '))
+					if (!words.every(w => haystack.includes(w))) continue
 					const cmdStr = p.prefix ? h : `${_p}${h}`
 					if (seenCmd.has(cmdStr)) continue
 					seenCmd.add(cmdStr)
-					matches.push({ cmd: cmdStr, tag: p.tags[0] || 'other' })
+					const nameNorm = normalizeSearch(nameOnly)
+					const rank = words.some(w => nameNorm === w) ? 0
+						: words.some(w => nameNorm.startsWith(w)) ? 1
+						: words.some(w => nameNorm.includes(w)) ? 2 : 3
+					matches.push({ cmd: cmdStr, tag: p.tags[0] || 'other', rank })
 				}
 			}
-			matches.sort((a, b) => a.cmd.localeCompare(b.cmd))
+			matches.sort((a, b) => a.rank - b.rank || a.cmd.localeCompare(b.cmd))
 			if (!matches.length) {
-				await conn.reply(m.chat, `🔍 ${t(lang, 'searchNone')}`, m)
+				await conn.reply(m.chat, bidiFrame(`🔍 ما لقيت حتى أمر فيه "${searchTerm}" 😅\nجرّب كلمة أخرى، ولا اكتب ${_p}menu باش تشوف القائمة كاملة.`), m)
 			} else {
-				const lines = matches.slice(0, 25).map(x => {
+				const CAP = 30
+				const items = matches.slice(0, CAP).map((x, i) => {
 					const st = tagStyle(x.tag)
-					return `• *${x.cmd}* — ${st.emoji} ${st.title}`
+					return defaultMenu.body
+						.replace(/%index/g, String(i + 1).padStart(2, '0'))
+						.replace(/%cmd/g, x.cmd)
+						.replace(/%flags/g, ` — ${st.emoji} ${st.title}`)
 				})
-				await conn.reply(m.chat, `🔍 *${t(lang, 'searchTitle')} "${searchTerm}"* (${matches.length})\n\n${lines.join('\n')}${matches.length > 25 ? '\n…' : ''}`, m)
+				const filled = Math.max(1, Math.round((Math.min(matches.length, CAP) / CAP) * 10))
+				const bar = '▰'.repeat(filled) + '▱'.repeat(10 - filled)
+				const moreNote = matches.length > CAP ? `\n${t(lang, 'searchMore')} (${matches.length - CAP}) — ${_p}menu + كلمة أدق` : ''
+				const searchText = `${defaultMenu.header
+					.replace('%emoji', '🔍')
+					.replace('%color', '🟣')
+					.replace('%category', `${t(lang, 'searchTitle')} "${searchTerm}"`)
+					.replace('%count', String(matches.length))
+					.replace('%bar', bar)}\n${items.join('\n')}\n${defaultMenu.footer}${moreNote}`
+				await conn.reply(m.chat, bidiFrame(searchText), m)
 			}
 			return
 		}
@@ -589,8 +728,31 @@ const handler = async (m, { conn, usedPrefix: _p, command, isOwner, args }) => {
 					.replace('%bar', '')}\n${lines.join('\n')}\n${defaultMenu.footer}` : `\n${t(lang, 'empty')}`,
 			].join('\n')
 		} else {
+			// ⭐ Per-user most-used (full menu only; absent for new users or
+			// when the usage tracker has no data for this sender yet).
+			let mostUsedSection = ''
+			if (teks === 'all') {
+				const topMine = topCommandsFor(m, 5)
+				if (topMine.length) {
+					const items = topMine.map((x, i) =>
+						defaultMenu.body
+							.replace(/%index/g, String(i + 1).padStart(2, '0'))
+							.replace(/%cmd/g, `${_p}${x.cmd}`)
+							.replace(/%flags/g, ` 🔥 ×${x.count}`)
+					)
+					const filled = Math.max(1, Math.round((topMine.length / 5) * 10))
+					const bar = '▰'.repeat(filled) + '▱'.repeat(10 - filled)
+					mostUsedSection = `${defaultMenu.header
+						.replace('%emoji', '⭐')
+						.replace('%color', '🟡')
+						.replace('%category', t(lang, 'mostUsed'))
+						.replace('%count', String(topMine.length))
+						.replace('%bar', bar)}\n${items.join('\n')}\n${defaultMenu.footer}`
+				}
+			}
 			text = [
 				defaultMenu.before,
+				...(mostUsedSection ? [mostUsedSection] : []),
 				...Object.keys(tags).map(tag => {
 					const filtered = help.filter(p => p.tags.includes(tag))
 					const list = []
@@ -611,12 +773,13 @@ const handler = async (m, { conn, usedPrefix: _p, command, isOwner, args }) => {
 					const count = list.length
 					const filled = Math.max(1, Math.round((count / maxCount) * 10))
 					const bar = '▰'.repeat(filled) + '▱'.repeat(10 - filled)
+					const showcase = tag === 'airich' ? '\n│ ✦ 𝐍𝐄𝐖 • ميزات واتساب الذكية ✦' : ''
 					return `${defaultMenu.header
 						.replace('%emoji', tags[tag].emoji)
 						.replace('%color', categoryColors[tag] || '⚪')
 						.replace('%category', toBoldUnicode(tags[tag].title))
 						.replace('%count', String(count))
-						.replace('%bar', bar)}\n${items.join('\n') || `│ ${t(lang, 'empty')}`}\n${defaultMenu.footer}`
+						.replace('%bar', bar)}${showcase}\n${items.join('\n') || `│ ${t(lang, 'empty')}`}\n${defaultMenu.footer}`
 				}),
 				invalidCategory ? `\n⚠️ ${t(lang, 'notFound')}` : '',
 				defaultMenu.after,
@@ -625,7 +788,10 @@ const handler = async (m, { conn, usedPrefix: _p, command, isOwner, args }) => {
 
 		let name = user.registered && user.name ? user.name : 'صديقي'
 		if (!user.registered && typeof conn.getName === 'function') {
-			try { name = (await conn.getName(m.sender)) || name } catch {}
+			// 2026-12-13: getName on a @lid sender can hang forever on
+			// Baileys 7.2 (fresh session) — .menu never reached the send
+			// stage and silently never replied. Race it, never block.
+			try { name = (await Promise.race([conn.getName(m.sender), new Promise(r => setTimeout(() => r(null), 3000))])) || name } catch {}
 		}
 		let uptime = clockString(process.uptime() * 1000)
 		let ram = ramUsage()
@@ -648,6 +814,19 @@ const handler = async (m, { conn, usedPrefix: _p, command, isOwner, args }) => {
 		const tipList = t(lang, 'tips')
 		const tip = tipList[dayOfYear % tipList.length]
 
+		let statsLine = ''
+		try {
+			const stLive = data.stats || {}
+			const statParts = [`👥 ${totalreg} ${t(lang, 'statsMembers')}`]
+			const dayKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Casablanca' }).format(new Date())
+			const todayCmds = stLive.days && stLive.days[dayKey] ? stLive.days[dayKey].cmds : null
+			if (typeof todayCmds === 'number') statParts.push(`⚡ ${todayCmds} ${t(lang, 'statsTodayTxt')}`)
+			if (stLive.commands && typeof stLive.commands === 'object') {
+				const topEntry = Object.entries(stLive.commands).filter(([, v]) => typeof v === 'number').sort((a, b) => b[1] - a[1])[0]
+				if (topEntry) statParts.push(`🔥 ${t(lang, 'statsTopTxt')}: ${_p}${topEntry[0]}`)
+			}
+			statsLine = `${t(lang, 'liveStats')}: ${statParts.join(' • ')}`
+		} catch {}
 		const replace = {
 			'%': '',
 			p: _p,
@@ -667,6 +846,7 @@ const handler = async (m, { conn, usedPrefix: _p, command, isOwner, args }) => {
 			version: global.version || '1.0.0',
 			tip,
 			views,
+			statsline: statsLine,
 			readmore: readMore,
 		}
 		const sortedKeys = Object.keys(replace).sort((a, b) => b.length - a.length)
@@ -675,21 +855,9 @@ const handler = async (m, { conn, usedPrefix: _p, command, isOwner, args }) => {
 			(_, key) => String(replace[key] == null ? '' : replace[key])
 		)
 		if (!hijri) finalText = finalText.split('\n').filter(l => !l.includes('🌙')).join('\n')
-		try {
-			const stLive = data.stats || {}
-			const statParts = [`👥 ${totalreg} ${t(lang, 'statsMembers')}`]
-			const dayKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Casablanca' }).format(new Date())
-			const todayCmds = stLive.days && stLive.days[dayKey] ? stLive.days[dayKey].cmds : null
-			if (typeof todayCmds === 'number') statParts.push(`⚡ ${todayCmds} ${t(lang, 'statsTodayTxt')}`)
-			if (stLive.commands && typeof stLive.commands === 'object') {
-				const topEntry = Object.entries(stLive.commands).filter(([, v]) => typeof v === 'number').sort((a, b) => b[1] - a[1])[0]
-				if (topEntry) statParts.push(`🔥 ${t(lang, 'statsTopTxt')}: ${_p}${topEntry[0]}`)
-			}
-			const statsLine = `${t(lang, 'liveStats')}: ${statParts.join(' • ')}`
-			const nlPos = finalText.indexOf('\n')
-			finalText = nlPos > 0 ? finalText.slice(0, nlPos) + '\n' + statsLine + finalText.slice(nlPos) : statsLine + '\n' + finalText
-		} catch {}
+		if (!statsLine) finalText = finalText.split('\n').filter(l => !l.includes('%statsline')).join('\n')
 		if (langCodeArg) finalText = LANG_SET_MSG[langCodeArg] + '\n\n' + finalText
+		finalText = bidiFrame(finalText)
 		const footerText = `${global.namebot || 'SILANA BOT'} • ${VERSION_TAG} • ${new Date().toLocaleTimeString('en-US')}`
 
 		const buttons = [
@@ -738,38 +906,38 @@ const handler = async (m, { conn, usedPrefix: _p, command, isOwner, args }) => {
 		]
 
 		const art = await getArtwork()
+		// 2026-12-13: media upload inside sendButton has NO timeout in
+		// Baileys and can hang for minutes through the egress proxy,
+		// making .menu silently never arrive. Race every attempt and
+		// always fall through to a plain-text reply. The old second
+		// attempt (image by URL) was a duplicate upload — dropped.
+		const SEND_MS = Number(process.env.MENU_SEND_TIMEOUT_MS) || 20000
+		const raceSend = (p, ms, label) => Promise.race([
+			Promise.resolve(p),
+			new Promise((_, rej) => setTimeout(() => rej(new Error(label + ' timeout ' + ms + 'ms')), ms)),
+		])
 		const sendAttempts = []
-		if (art) {
-			sendAttempts.push({ image: art, caption: finalText, footer: footerText, buttons })
-			sendAttempts.push({ image: { url: ART_URL }, caption: finalText, footer: footerText, buttons })
-		}
+		if (art) sendAttempts.push({ image: art, caption: finalText, footer: footerText, buttons })
 		sendAttempts.push({ text: finalText, footer: footerText, buttons })
 
 		let firstErr = null
 		if (typeof conn.sendButton === 'function') {
 			for (const payload of sendAttempts) {
 				try {
-					await conn.sendButton(m.chat, payload, { quoted: m })
+					// Image attempt may stall on upload (20s); the text-only
+					// button attempt has no upload, so 10s is plenty.
+					await raceSend(conn.sendButton(m.chat, payload, { quoted: m }), payload.image ? SEND_MS : 10000, 'menu sendButton')
 					return
 				} catch (eA) {
 					if (!firstErr) firstErr = eA
-					console.error('menu v14: sendButton attempt failed:', eA && eA.message ? eA.message : eA)
+					console.error('menu v15: sendButton attempt failed:', eA && eA.message ? eA.message : eA)
 				}
 			}
-			try {
-				const headOnly = finalText.split(readMore)[0].trim()
-				const shortText = (headOnly.length > 900 ? headOnly.slice(0, 900) + '…' : headOnly) +
-					`\n\n${t(lang, 'tapMenu')}`
-				await conn.sendButton(m.chat, { text: shortText, footer: footerText, buttons }, { quoted: m })
-				return
-			} catch (e2) {
-				console.error('menu v14: short sendButton failed:', e2 && e2.message ? e2.message : e2)
-				const extra = isOwner ? `\n\n🔧 (للمالك) سبب فشل الأزرار: ${String((firstErr && firstErr.message) || firstErr).slice(0, 200)}` : ''
-				await conn.reply(m.chat, finalText + extra, m)
-				return
-			}
+			const extra = isOwner ? `\n\n🔧 (للمالك) سبب فشل الأزرار: ${String((firstErr && firstErr.message) || firstErr).slice(0, 200)}` : ''
+			await raceSend(conn.reply(m.chat, finalText + extra, m), 20000, 'menu plain reply')
+			return
 		}
-		await conn.reply(m.chat, finalText, m)
+		await raceSend(conn.reply(m.chat, finalText, m), 20000, 'menu plain reply')
 
 	} catch (e) {
 		console.error(e)
@@ -810,19 +978,22 @@ handler.before = async function (m, { conn }) {
 			if (jid === m.sender) continue
 			try { await conn.sendMessage(jid, { text: fwd }) } catch {}
 		}
-		try { await conn.reply(m.chat, t(pendLang, 'sentOk'), m) } catch {}
+		try { await conn.reply(m.chat, bidiFrame(t(pendLang, 'sentOk')), m) } catch {}
 		return true
 	} catch { return false }
 }
 
-handler.help = ['menu']
+handler.help = ['menu', 'قائمة']
 handler.tags = ['main']
-handler.command = /^(menu|help|\?)$/i
+handler.command = /^(menu|help|قائمة|القائمة|\?)$/i
 
 export default handler
 
-const more = String.fromCharCode(8206)
-const readMore = more.repeat(4001)
+// 2026-12-09 dual read-more fix: NO invisible filler. The old 4001-char
+// filler forced one collapse and WhatsApp's own long-text collapse added a
+// second 'Read more'. With no filler the menu stays ONE message (no chunk
+// spam) and WhatsApp shows a single natural 'Read more'.
+const readMore = ''
 
 function clockString(ms) {
 	let d = Math.floor(ms / 86400000)
