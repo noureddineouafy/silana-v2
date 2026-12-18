@@ -58,8 +58,16 @@ async function pinterestSearch(query, options = {}) {
 
     const arr = Array.isArray(payload) ? payload : payload.results || []
 
+    // Pinterest sometimes returns title as an object {format: "...", args: []}
+    // instead of a plain string; interpolating it prints "[object Object]".
+    const asText = (v) => {
+        if (typeof v === 'string') return v
+        if (v && typeof v === 'object') return v.format || v.text || v.title || ''
+        return ''
+    }
+
     const mapPin = (pin) => ({
-        title: pin.title || pin.grid_title || "",
+        title: asText(pin.title) || asText(pin.grid_title),
         image: pin.images?.orig?.url || pin.images?.["736x"]?.url || null,
         video: pin.videos?.video_list?.V_HLSV4?.url
             || pin.videos?.video_list?.V_EXP7?.url

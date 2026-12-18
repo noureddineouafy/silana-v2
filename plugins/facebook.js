@@ -7,6 +7,7 @@ import axios from "axios";
 async function getToken() {
   const url = "https://fbdownloader.to/id";
   const { data: html } = await axios.get(url, {
+    timeout: 30000,
     headers: {
       "User-Agent": "Mozilla/5.0",
       "Accept-Language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7"
@@ -40,6 +41,7 @@ async function fbDownloader(fbUrl) {
     "https://fbdownloader.to/api/ajaxSearch",
     payload,
     {
+      timeout: 30000,
       headers: {
         "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
         "User-Agent": "Mozilla/5.0",
@@ -62,10 +64,17 @@ async function fbDownloader(fbUrl) {
   while ((match = rowRegex.exec(html)) !== null) {
     const quality = match[1].trim();
     const url = match[2] || match[3];
-    if (quality && url) results.push({ quality, url });
+    if (quality && url && /^https?:\/\//.test(url) && !/kbps/i.test(quality))
+      results.push({ quality, url });
   }
 
-  return results;
+  // Prefer direct fbcdn links near 720p; proxied links last (2026-12-09).
+  return results.sort((a, b) => {
+    const score = (r) =>
+      Math.abs((parseInt(r.quality, 10) || 360) - 720) +
+      (/fbcdn\.net/.test(r.url) ? 0 : 1000);
+    return score(a) - score(b);
+  });
 }
 
 let handler = async (m, { conn, text }) => {
@@ -80,22 +89,41 @@ let handler = async (m, { conn, text }) => {
     if (!results.length)
       return m.reply("❌ No video found.");
 
-    const videoUrl = results[0].url;
-
-    const { data: buffer } = await axios.get(videoUrl, {
-      responseType: "arraybuffer"
-    });
+    let buffer = null;
+    let used = null;
+    let lastErr = null;
+    for (const r of results.slice(0, 4)) {
+      try {
+        const { data } = await axios.get(r.url, {
+          responseType: "arraybuffer",
+          timeout: 120000,
+          maxContentLength: 64 * 1024 * 1024,
+          headers: { "User-Agent": "Mozilla/5.0" }
+        });
+        const buf = Buffer.from(data);
+        if (buf.length < 10240) throw new Error("downloaded file too small");
+        const head = buf.subarray(0, 64).toString("utf8").trimStart();
+        if (head.startsWith("<") || head.startsWith("{"))
+          throw new Error("server returned a web page, not media");
+        buffer = buf;
+        used = r;
+        break;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    if (!buffer) throw lastErr || new Error("download failed");
 
     await conn.sendMessage(
       m.chat,
       {
         video: buffer,
-        caption: `📥 Downloaded from Facebook\nQuality: ${results[0].quality}`
+        caption: `📥 Downloaded from Facebook\nQuality: ${used.quality}`
       },
       { quoted: m }
     );
   } catch (e) {
-    m.reply("❌ Failed to download video: " + e.message);
+    m.reply("❌ Failed to download video: " + String(e.message || e).replace(/https?:\/\/\S+/g, "<link>").slice(0, 200));
   }
 };
 

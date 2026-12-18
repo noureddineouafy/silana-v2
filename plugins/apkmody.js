@@ -7,6 +7,10 @@ Converted to ESM bot plugin format
 
 import axios from 'axios'
 import * as cheerio from 'cheerio'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+
+const execFileP = promisify(execFile)
 
 const BASE = 'https://apkmody.mobi'
 const HOSTS = ['apkmody.com', 'apkmody.io', 'apkmody.mobi']
@@ -47,13 +51,45 @@ function finalUrlOf(res) {
   )
 }
 
+// On this host the egress proxy cuts axios streams for apkmody's large
+// pages mid-body (ECONNRESET 'aborted' with a 200 status already seen,
+// verified live 2026-12-16), while curl through the same proxy succeeds.
+// Fall back to curl on any transport failure instead of misreporting
+// it as 'HTTP 200'.
+async function fetchPageCurl(url, { referer } = {}) {
+  const marker = '\n__SILANA_CURL__'
+  const args = [
+    '-sS', '-L', '--max-time', '30', '--max-redirs', '5',
+    '-A', headers['user-agent'],
+    '-H', 'accept-language: ' + headers['accept-language'],
+    '-e', referer || headers.referer,
+    '-w', marker + '%{http_code} %{url_effective}',
+    url
+  ]
+  const { stdout } = await execFileP('curl', args, {
+    timeout: 35000,
+    maxBuffer: 16 * 1024 * 1024
+  })
+  const idx = stdout.lastIndexOf(marker)
+  if (idx === -1) throw new Error('Failed to load ' + url)
+  const meta = stdout.slice(idx + marker.length).trim().split(/\s+/)
+  const status = parseInt(meta[0], 10) || 0
+  const finalUrl = meta[1] || url
+  if (status >= 400 || !status) throw new Error('HTTP ' + status + ' for ' + url)
+  return { status, body: stdout.slice(0, idx), url: finalUrl }
+}
+
 async function fetchPage(url, { referer } = {}) {
   let res
   try {
     res = await client.get(url, { headers: referer ? { referer } : {} })
   } catch (e) {
-    const status = e.response && e.response.status
-    throw new Error((status ? 'HTTP ' + status + ' for ' : 'Failed to load ') + url)
+    try {
+      return await fetchPageCurl(url, { referer })
+    } catch {
+      const code = e.code || e.message || 'network error'
+      throw new Error('Failed to load ' + url + ' (' + code + ')')
+    }
   }
   if (res.status >= 400) throw new Error('HTTP ' + res.status + ' for ' + url)
   return { status: res.status, body: res.data, url: finalUrlOf(res) || url }

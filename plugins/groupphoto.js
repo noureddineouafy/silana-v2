@@ -133,8 +133,6 @@ const handler = async (m, { conn, text, usedPrefix, command, isOwner }) => {
 }
 
 handler.help = ['groupphoto']
-handler.tags = ['owner']
+handler.tags = ['group']
 handler.command = /^groupphoto$/i
-handler.owner = true
 export default handler
-  

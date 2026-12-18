@@ -25,11 +25,11 @@
 //   .grouptheme reset                 -> back to default
 //   .grouptheme check                 -> probe panel support
 //
-// HONEST STATUS: the payload/encryption path is a faithful
-// port of the published gist implementation and is locally
-// byte-verified, but whether WhatsApp delivers a shared theme
-// from a bot account depends on the beta rollout — the live
-// panel test is the verdict.
+// v3 (2026-12-07): stock + animated wallpaper variants added
+// from the owner's pastebin (Shared Chat Theme [Baileys] +
+// theme ID list); field numbers verified against whatsmeow
+// waE2E proto (10 default / 11 solid / 12 stock / 13 custom /
+// 14 animated). Transport was already the paste's transport.
 // ES2020 only (panel parser rule). Single file.
 // ============================================================
 
@@ -41,21 +41,21 @@ import crypto from 'crypto'
 var COLOR_PRESETS = {
     pink: { hex: 'ff69b4', scheme: 'Pink@Tonal' },
     blue: { hex: '1e90ff', scheme: 'Royal-Blue@Tonal' },
-    purple: { hex: '9b59b6', scheme: 'Amethyst@Tonal' },
-    black: { hex: '121212', scheme: 'Dark@Tonal' },
+    purple: { hex: '9b59b6', scheme: 'Tyrian-Purple@Tonal' },
+    black: { hex: '121212', scheme: 'Default-Mono@Tonal' },
     green: { hex: '2ecc71', scheme: 'Emerald@Tonal' },
-    red: { hex: 'e74c3c', scheme: 'Crimson@Tonal' },
-    yellow: { hex: 'f1c40f', scheme: 'Amber@Tonal' },
-    orange: { hex: 'e67e22', scheme: 'Amber@Tonal' },
-    white: { hex: 'f5f6fa', scheme: 'Light@Tonal' },
+    red: { hex: 'e74c3c', scheme: 'Red@Tonal' },
+    yellow: { hex: 'f1c40f', scheme: 'Sunset-Orange@Tonal' },
+    orange: { hex: 'e67e22', scheme: 'Sunset-Orange@Tonal' },
+    white: { hex: 'f5f6fa', scheme: 'Cream@Tonal' },
     biru: { hex: '1e90ff', scheme: 'Royal-Blue@Tonal' },
-    ungu: { hex: '9b59b6', scheme: 'Amethyst@Tonal' },
-    hitam: { hex: '121212', scheme: 'Dark@Tonal' },
+    ungu: { hex: '9b59b6', scheme: 'Tyrian-Purple@Tonal' },
+    hitam: { hex: '121212', scheme: 'Default-Mono@Tonal' },
     hijau: { hex: '2ecc71', scheme: 'Emerald@Tonal' },
-    merah: { hex: 'e74c3c', scheme: 'Crimson@Tonal' },
-    kuning: { hex: 'f1c40f', scheme: 'Amber@Tonal' },
-    oren: { hex: 'e67e22', scheme: 'Amber@Tonal' },
-    putih: { hex: 'f5f6fa', scheme: 'Light@Tonal' }
+    merah: { hex: 'e74c3c', scheme: 'Red@Tonal' },
+    kuning: { hex: 'f1c40f', scheme: 'Sunset-Orange@Tonal' },
+    oren: { hex: 'e67e22', scheme: 'Sunset-Orange@Tonal' },
+    putih: { hex: 'f5f6fa', scheme: 'Cream@Tonal' }
 }
 var AR_PRESETS = {
     'وردي': 'pink', 'ازرق': 'blue', 'أزرق': 'blue', 'بنفسجي': 'purple',
@@ -63,6 +63,32 @@ var AR_PRESETS = {
     'احمر': 'red', 'أحمر': 'red', 'اصفر': 'yellow', 'أصفر': 'yellow',
     'برتقالي': 'orange', 'ابيض': 'white', 'أبيض': 'white'
 }
+
+var ANIMATED_IDS = ['aurora', 'gradient', 'iridescent', 'lavaLamp']
+var STOCK_IDS = [
+    'wallpaper_agave_cactus_orange_stucco_wall_001', 'wallpaper_airplane_palm_tree_001',
+    'wallpaper_beach_palm_trees_001', 'wallpaper_beach_top_view_bileffahi_001',
+    'wallpaper_black_sand_beach_hawaii_001', 'wallpaper_bloom_001', 'wallpaper_blue_gray_001',
+    'wallpaper_burger_hotdog_floaties_001', 'wallpaper_buttes_in_monument_valley_arizona_001',
+    'wallpaper_charcoal_heart_001', 'wallpaper_chrome_cherry_001', 'wallpaper_chrome_metal_001',
+    'wallpaper_clear_organic_resin_in_dark_001', 'wallpaper_clear_resin_sculpture_001',
+    'wallpaper_copper_blue_001', 'wallpaper_dark_iridescent_liquid_001', 'wallpaper_daytime_snow_covered_desert_001',
+    'wallpaper_disco_tomato_001', 'wallpaper_dusk_001', 'wallpaper_fall_grand_teton_mountains_wyoming_001',
+    'wallpaper_fresh_rose_001', 'wallpaper_glossy_heart_001', 'wallpaper_glossy_star_001',
+    'wallpaper_green_meadow_on_hill_001', 'wallpaper_heart_and_bubble_001', 'wallpaper_heart_necklace_001',
+    'wallpaper_icebergs_floating_over_sea_greenland_001', 'wallpaper_joshua_tree_moon_001',
+    'wallpaper_kauai_shore_hawaii_001', 'wallpaper_laser_001', 'wallpaper_late_night_001',
+    'wallpaper_leak_001', 'wallpaper_lilac_001', 'wallpaper_looking_up_palm_trees_001',
+    'wallpaper_mesa_arch_utah_001', 'wallpaper_migrating_bird_sun_001', 'wallpaper_moon_maple_tree_001',
+    'wallpaper_morning_001', 'wallpaper_muk_001', 'wallpaper_neon_dusk_001', 'wallpaper_night_001',
+    'wallpaper_orange_001', 'wallpaper_peach_001', 'wallpaper_prism_cake_001',
+    'wallpaper_rhinestone_stickers_001', 'wallpaper_rock_joshua_tree_national_park_001',
+    'wallpaper_soft_grape_001', 'wallpaper_soft_lemon_001', 'wallpaper_space_001',
+    'wallpaper_star_shape_balloons_001', 'wallpaper_sunrise_yosemite_national_park_001',
+    'wallpaper_sunset_001', 'wallpaper_sunset_icebergs_greenland_001',
+    'wallpaper_sunset_snowy_mountain_ridge_alaska_001', 'wallpaper_vermilion_cliffs_national_monument_001',
+    'wallpaper_violet_001', 'wallpaper_winding_road_utah_001'
+]
 
 function normId(jid) { return String(jid || '').split('@')[0].split(':')[0] }
 
@@ -193,13 +219,20 @@ function encodeChatThemePayload(Writer, proto, themeObj) {
     var w = Writer.create().uint32(8).int64(themeObj.settingTimestampMs || Date.now())
     if (themeObj.clearTheme) w.uint32(16).bool(true)
     if (themeObj.colorSchemeId) w.uint32(26).string(themeObj.colorSchemeId)
-    if (themeObj.solidColor) {
+    if (themeObj.defaultWallpaper) {
+        w.uint32(82).fork().uint32(8).bool(themeObj.defaultWallpaper.isDoodleEnabled !== false).ldelim()
+    } else if (themeObj.solidColor) {
         var sc = themeObj.solidColor
         w.uint32(90).fork()
             .uint32(13).fixed32(sc.backgroundLightArgb)
             .uint32(21).fixed32(sc.backgroundDarkArgb)
             .uint32(24).bool(sc.isDoodleEnabled !== false)
-            .ldelim()
+        if (sc.doodleLightArgb !== undefined) w.uint32(37).fixed32(sc.doodleLightArgb)
+        if (sc.doodleDarkArgb !== undefined) w.uint32(45).fixed32(sc.doodleDarkArgb)
+        w.ldelim()
+    } else if (themeObj.stockImage) {
+        var si = themeObj.stockImage
+        w.uint32(98).fork().uint32(10).string(si.stockImageId).uint32(21).float(si.dimLevel || 0).ldelim()
     } else if (themeObj.customImage) {
         var ci = themeObj.customImage
         w.uint32(106).fork()
@@ -209,6 +242,9 @@ function encodeChatThemePayload(Writer, proto, themeObj) {
             .uint32(34).bytes(ci.fileSha256)
             .uint32(45).float(ci.dimLevel || 0)
             .ldelim()
+    } else if (themeObj.animatedWallpaper) {
+        var aw = themeObj.animatedWallpaper
+        w.uint32(114).fork().uint32(10).string(aw.animatedWallpaperId).uint32(21).float(aw.dimLevel || 0).ldelim()
     }
     return w.finish()
 }
@@ -266,6 +302,8 @@ let handler = async (m, { conn, text, isOwner }) => {
             '◦ لون جاهز: .grouptheme pink\n' +
             '◦ لون حر: .grouptheme #ff69b4\n' +
             '◦ خلفية: رد على صورة بـ .grouptheme، ولا .grouptheme + رابط صورة\n' +
+            '◦ خلفية جاهزة: .grouptheme stock <رقم> (اللائحة: .grouptheme list)\n' +
+            '◦ خلفية متحركة: .grouptheme animated aurora\n' +
             '◦ رجوع للافتراضي: .grouptheme reset\n' +
             '◦ فحص الدعم: .grouptheme check\n\n' +
             '*الألوان:* pink, blue, purple, black, green, red, yellow, orange, white\n' +
@@ -280,7 +318,29 @@ let handler = async (m, { conn, text, isOwner }) => {
         var hexInput = preset ? preset.hex : (/^#?[0-9a-f]{6}$/i.test(q) ? q.replace('#', '') : null)
         var modeLabel = ''
 
-        if (/^(reset|hapus|clear|default|restore|افتراضي)$/i.test(q)) {
+        var qLow = q.toLowerCase()
+        var animMatch = qLow.match(/^(?:animated|anim|متحرك)\s+(\S+)$/)
+        var stockMatch = qLow.match(/^(?:stock|wallpaper|خلفية)\s+(\S+)(?:\s+(\S+))?$/)
+        if (qLow === 'list' || qLow === 'stocklist') {
+            var lines2 = ['🎨 *خلفيات واتساب الجاهزة* — .grouptheme stock <رقم>']
+            for (var si2 = 0; si2 < STOCK_IDS.length; si2++) lines2.push((si2 + 1) + '. ' + STOCK_IDS[si2].replace(/^wallpaper_|_001$/g, ''))
+            lines2.push('')
+            lines2.push('✨ *متحركة:* .grouptheme animated ' + ANIMATED_IDS.join(' | '))
+            return m.reply(lines2.join('\n'))
+        } else if (animMatch) {
+            var animId = ANIMATED_IDS.find(function (x) { return x.toLowerCase() === animMatch[1] })
+            if (!animId) return m.reply('🚩 خلفية متحركة ما معروفة. المتاح: ' + ANIMATED_IDS.join(', '))
+            themePayload.animatedWallpaper = { animatedWallpaperId: animId, dimLevel: 0 }
+            modeLabel = 'خلفية متحركة ' + animId
+        } else if (stockMatch) {
+            var stockId = null
+            if (/^\d+$/.test(stockMatch[1])) stockId = STOCK_IDS[parseInt(stockMatch[1], 10) - 1] || null
+            else stockId = STOCK_IDS.find(function (x) { return x === stockMatch[1] || x.replace(/^wallpaper_|_001$/g, '') === stockMatch[1] }) || null
+            if (!stockId) return m.reply('🚩 خلفية ما معروفة. دير .grouptheme list باش تشوف الأرقام.')
+            themePayload.stockImage = { stockImageId: stockId, dimLevel: 0 }
+            if (stockMatch[2]) themePayload.colorSchemeId = stockMatch[2]
+            modeLabel = 'خلفية ' + stockId.replace(/^wallpaper_|_001$/g, '')
+        } else if (/^(reset|hapus|clear|default|restore|افتراضي)$/i.test(q)) {
             themePayload.clearTheme = true
             modeLabel = 'الثيم الافتراضي (إعادة)'
         } else if (hexInput) {
@@ -336,9 +396,8 @@ let handler = async (m, { conn, text, isOwner }) => {
 }
 
 handler.help = ['grouptheme']
-handler.tags = ['owner']
+handler.tags = ['airich']
 handler.command = ['grouptheme']
 handler.group = true
 handler.owner = true
 export default handler
-      

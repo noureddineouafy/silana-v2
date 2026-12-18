@@ -64,6 +64,14 @@ function detectMode(url) {
 
 // Extract a usable download URL from various API response shapes
 function extractMediaUrl(data) {
+  // Some endpoints (facebook) return a bare array of {quality,url} —
+  // prefer HD (2026-12-09: .fb investigation found this shape unhandled).
+  if (Array.isArray(data)) {
+    const sorted = [...data].sort((a, b) =>
+      (/hd/i.test(b?.quality || '') ? 1 : 0) - (/hd/i.test(a?.quality || '') ? 1 : 0))
+    const hit = sorted.find(x => typeof x?.url === 'string' && x.url.startsWith('http'))
+    if (hit) return hit.url
+  }
   // common fields across platforms
   const candidates = [
     data?.url,
@@ -126,6 +134,18 @@ Download videos, audio, and media from the most popular platforms — just send 
   • Large files may take a few seconds
 `.trim()
 
+// Resolve cache (2026-12-09 speed): same link within 5 min skips the API
+// round-trip. Small + TTL'd because media URLs expire.
+const resolveCache = new Map()
+async function fetchMediaBuffer(url) {
+  const res = await fetch(url, { signal: AbortSignal.timeout(90000) })
+  if (!res.ok) throw new Error('HTTP ' + res.status)
+  const declared = parseInt(res.headers.get('content-length') || '0', 10)
+  if (declared > 64 * 1024 * 1024) { try { res.body && res.body.destroy && res.body.destroy() } catch {} return null }
+  const buf = Buffer.from(await res.arrayBuffer())
+  return buf.length > 64 * 1024 * 1024 ? null : buf
+}
+
 // ─── Handler ──────────────────────────────────────────────────────────────────
 const handler = async (m, { conn, usedPrefix, command, args }) => {
 
@@ -154,8 +174,15 @@ const handler = async (m, { conn, usedPrefix, command, args }) => {
   // ── Fetch ──
   const client = new MeverClient()
   let data
+  const cacheKey = mode + '|' + url
+  const hit = resolveCache.get(cacheKey)
+  if (hit && Date.now() - hit.at < 5 * 60 * 1000) data = hit.data
   try {
-    data = await client.run({ mode, url })
+    if (!data) {
+      data = await client.run({ mode, url })
+      if (resolveCache.size >= 50) resolveCache.delete(resolveCache.keys().next().value)
+      resolveCache.set(cacheKey, { at: Date.now(), data })
+    }
   } catch (e) {
     return m.reply(`❌ Failed to fetch media.\n\n_${e.message}_`)
   }
@@ -181,27 +208,33 @@ const handler = async (m, { conn, usedPrefix, command, args }) => {
   const caption = `📥  *${title}*\n\n🔗  Platform : *${mode}*`
 
   // ── Send media ──
+  // Download ONCE here (fetch + timeout) and reuse the buffer for the
+  // document fallback: handing Baileys {url} made it re-download via
+  // axios (proxy resets, no timeout), and the fallback downloaded the
+  // same file a second time. Oversize/failed fetch keeps the old URL path.
+  const mediaBuf = await fetchMediaBuffer(mediaUrl).catch(() => null)
+  const media = mediaBuf || { url: mediaUrl }
   try {
     if (isAudio) {
       await conn.sendMessage(
         m.chat,
-        { audio: { url: mediaUrl }, mimetype: 'audio/mp4', fileName: `${title}.mp3` },
+        { audio: media, mimetype: 'audio/mp4', fileName: `${title}.mp3` },
         { quoted: m }
       )
     } else {
       await conn.sendMessage(
         m.chat,
-        { video: { url: mediaUrl }, caption, mimetype: 'video/mp4' },
+        { video: media, caption, mimetype: 'video/mp4' },
         { quoted: m }
       )
     }
   } catch (sendErr) {
-    // fallback: send as document if video/audio send fails
+    // fallback: send as document if video/audio send fails (same buffer)
     try {
       await conn.sendMessage(
         m.chat,
         {
-          document: { url: mediaUrl },
+          document: media,
           mimetype:  isAudio ? 'audio/mp4' : 'video/mp4',
           fileName:  `${title}.${isAudio ? 'mp3' : 'mp4'}`,
           caption,

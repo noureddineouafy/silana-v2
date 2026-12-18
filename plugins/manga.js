@@ -271,4 +271,5 @@ handler.help = ['manga', 'mangalist']
 handler.tags = ['downloader']
 handler.command = ['manga', 'mangalist', 'mangaseries', 'mangachaps', 'mangadl']
 handler.limit = false
+
 export default handler

@@ -1,49 +1,60 @@
 /*
 # Name : Instagram Download (video, image carousel)
 # Type : ESM
-# Url : https://clipssaver.com
-# Snippet : https://snippet.zellrayy.com/kTLUERvPx2
-# Source : https://whatsapp.com/channel/0029Vb8SsEn4NViqwX3HaN0x
+# Source: SaveReels (savereels.io) — same source ig-story.js uses.
+# FIX 2026-12-01: the old source (clipssaver.com API) now answers 403
+# "This endpoint is only available from the ClipsSaver app" for every
+# request (verified live, browser headers included), so the scraper
+# was swapped to SaveReels, verified working the same day.
 */
-import axios from 'axios';
+
+function decodeSnapToken(link) {
+  try {
+    const token = link.match(/token=([^&]+)/)?.[1];
+    if (!token) return null;
+    return JSON.parse(Buffer.from(token.split('.')[1], 'base64').toString('utf8'));
+  } catch {
+    return null;
+  }
+}
 
 async function instagramScrape(url) {
-  const { data } = await axios.post(
-    'https://clipssaver.com/api/instagram/instagramDownloader/download-post',
-    { url },
-    {
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/json'
-      },
-      timeout: 30000
+  const res = await fetch('https://savereels.io/api/ajaxSearch', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+      'X-Requested-With': 'XMLHttpRequest',
+      Accept: 'application/json, text/plain, */*',
+      Referer: 'https://savereels.io/',
+      Origin: 'https://savereels.io'
+    },
+    body: new URLSearchParams({ q: url, v: 'v2' }).toString(),
+    signal: AbortSignal.timeout(30000)
+  });
+  if (!res.ok) throw new Error(`SaveReels HTTP ${res.status}`);
+  const json = await res.json().catch(() => null);
+  if (!json || json.status !== 'ok') throw new Error('No results returned for this link (it may be private or invalid).');
+  const html = String(json.data || '').replace(/\\\//g, '/');
+
+  const links = [...new Set(html.match(/https:\/\/[a-z0-9.-]*snapcdn\.app\/get\?token=[^\s"'<>]+/gi) || [])];
+  const items = [];
+  const seen = new Set();
+  for (const link of links) {
+    const data = decodeSnapToken(link);
+    const filename = data?.filename || '';
+    const ext = (filename.split('.').pop() || '').toLowerCase();
+    const inner = typeof data?.url === 'string' && /^https:\/\//.test(data.url) ? data.url : null;
+    const mediaUrl = inner || link; // prefer the real Instagram CDN link
+    if (seen.has(mediaUrl)) continue;
+    if (['mp4', 'mov', 'webm'].includes(ext)) {
+      seen.add(mediaUrl);
+      items.push({ type: 'video', url: mediaUrl });
+    } else if (['jpg', 'jpeg', 'png', 'webp'].includes(ext)) {
+      seen.add(mediaUrl);
+      items.push({ type: 'image', url: mediaUrl });
     }
-  );
-
-  if (data.status !== 'success') throw new Error('Failed to fetch data');
-
-  const result = data.data.post;
-
-  return {
-    id: result.id,
-    shortcode: result.short_code,
-    username: result.owner?.username,
-    caption: result.edge_media_to_caption?.edges?.[0]?.node?.text || '',
-    thumbnail: result.thumbnail_src,
-    image: result.display_url,
-    video: result.video_url,
-    download: result.download_url,
-    likes: result.edge_liked_by?.count,
-    comments: result.edge_media_to_comment?.count,
-    duration: result.video_duration,
-    type: result.type,
-    // carousel items, if present
-    sidecar: result.edge_sidecar_to_children?.edges?.map(e => ({
-      isVideo: e.node.is_video,
-      display: e.node.display_url,
-      video: e.node.video_url
-    })) || []
-  };
+  }
+  return items;
 }
 
 let handler = async (m, { conn, text, usedPrefix, command }) => {
@@ -51,42 +62,36 @@ let handler = async (m, { conn, text, usedPrefix, command }) => {
     return conn.reply(
       m.chat,
       `📷 *Instagram Downloader*\n\n` +
-      `Download Instagram posts, reels, and image carousels directly to WhatsApp.\n\n` +
-      `*How to use:*\n` +
-      `Send the command followed by an Instagram post/reel link.\n\n` +
-      `*Example:*\n` +
-      `${usedPrefix + command} https://www.instagram.com/reel/DZ2zV8UhBQZ/\n\n` +
-      `*Note:* Carousel posts (multiple photos/videos in one post) will send each item separately.`,
+        `Download Instagram posts, reels, and image carousels directly to WhatsApp.\n\n` +
+        `*How to use:*\n` +
+        `Send the command followed by an Instagram post/reel link.\n\n` +
+        `*Example:*\n` +
+        `${usedPrefix + command} https://www.instagram.com/reel/DZ2zV8UhBQZ/\n\n` +
+        `*Note:* Carousel posts (multiple photos/videos in one post) will send each item separately.`,
       m
     );
   }
 
   const url = text.trim();
   if (!/instagram\.com\/(reel|p|tv)\//i.test(url)) {
-    return conn.reply(m.chat, '❌ That doesn\'t look like a valid Instagram post/reel URL. Please send a link like https://www.instagram.com/reel/xxxxxxx/', m);
+    return conn.reply(m.chat, "❌ That doesn't look like a valid Instagram post/reel URL. Please send a link like https://www.instagram.com/reel/xxxxxxx/", m);
   }
 
   await m.react('🕓');
 
   try {
-    const result = await instagramScrape(url);
-    const caption = `📷 *Instagram Downloader*\n\n👤 ${result.username || 'Unknown'}\n❤️ ${result.likes ?? '-'} likes | 💬 ${result.comments ?? '-'} comments\n\n${result.caption ? result.caption.slice(0, 300) : ''}`;
+    const items = await instagramScrape(url);
+    if (!items.length) throw new Error('No downloadable media found for this post.');
 
-    if (result.sidecar && result.sidecar.length > 0) {
-      // Carousel post — send each item
-      for (const item of result.sidecar) {
-        if (item.isVideo && item.video) {
-          await conn.sendMessage(m.chat, { video: { url: item.video }, caption: '📷 Instagram Downloader' }, { quoted: m });
-        } else if (item.display) {
-          await conn.sendMessage(m.chat, { image: { url: item.display }, caption: '📷 Instagram Downloader' }, { quoted: m });
-        }
+    let first = true;
+    for (const item of items) {
+      const caption = first ? '📷 *Instagram Downloader*' : undefined;
+      if (item.type === 'video') {
+        await conn.sendMessage(m.chat, { video: { url: item.url }, caption }, { quoted: m });
+      } else {
+        await conn.sendMessage(m.chat, { image: { url: item.url }, caption }, { quoted: m });
       }
-    } else if (result.video || result.download) {
-      await conn.sendMessage(m.chat, { video: { url: result.video || result.download }, caption }, { quoted: m });
-    } else if (result.image) {
-      await conn.sendMessage(m.chat, { image: { url: result.image }, caption }, { quoted: m });
-    } else {
-      throw new Error('No downloadable media found for this post.');
+      first = false;
     }
 
     await m.react('✅');

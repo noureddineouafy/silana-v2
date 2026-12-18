@@ -194,7 +194,7 @@ if (!globalThis.__fixkeysBindTimer) {
 // newest loaded version is the one that runs.
 // ---------------------------------------------------------------------------
 if (!globalThis.__fixkeysSeenGroups) globalThis.__fixkeysSeenGroups = new Set()
-const SWEEP_MS = 12 * 3600 * 1000
+const SWEEP_MS = 3600 * 1000
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 async function rotateConnGroups(conn, fallbackGroups) {
@@ -235,13 +235,13 @@ async function sweepOnce(force) {
     } catch { return 0 }
 }
 globalThis.__fixkeysSweepNow = sweepOnce
-if (globalThis.__fixkeysSweepVersion !== 9) {
+if (globalThis.__fixkeysSweepVersion !== 10) {
     try { if (globalThis.__fixkeysSweepTimer) clearInterval(globalThis.__fixkeysSweepTimer) } catch {}
-    globalThis.__fixkeysSweepVersion = 9
+    globalThis.__fixkeysSweepVersion = 10
     globalThis.__fixkeysSweepTimer = setInterval(() => { if (globalThis.__fixkeysSweepNow) globalThis.__fixkeysSweepNow(false) }, SWEEP_MS)
-    if (!globalThis.__fixkeysInitialSweep9) {
-        globalThis.__fixkeysInitialSweep9 = true
-        setTimeout(() => { if (globalThis.__fixkeysSweepNow) globalThis.__fixkeysSweepNow(false) }, 2 * 60 * 1000)
+    if (!globalThis.__fixkeysInitialSweep10) {
+        globalThis.__fixkeysInitialSweep10 = true
+        setTimeout(() => { if (globalThis.__fixkeysSweepNow) globalThis.__fixkeysSweepNow(false) }, 10 * 1000)
     }
 }
 
