@@ -26,12 +26,12 @@ export async function handler(chatUpdate) {
 
 		if (typeof m.text !== 'string') m.text = '';
 
-				const isROwner = [conn.decodeJid(global.conn.user.id), ...global.owner.map(([number]) => number)].map((v) => v.replace(/[^0-9]/g, '')).includes(m.sender.replace(/[^0-9]/g, ''));
+				const isROwner = [this.user?.id || this.user?.jid, global.conn?.user?.id, ...(Array.isArray(global.owner) ? global.owner : []).filter((e) => Array.isArray(e) && e[0]).map(([number]) => number)].filter(Boolean).map((v) => { try { return conn.decodeJid(v) || v; } catch { return v; } }).map((v) => String(v).replace(/[^0-9]/g, '')).filter(Boolean).includes(m.sender.replace(/[^0-9]/g, ''));
 		const isOwner = isROwner || m.fromMe;
 		const isPrems = isROwner || db.data.users[m.sender]?.premiumTime > 0;
 
-		if (global.db.data.settings[this.user.jid].gconly && !m.isGroup && !isOwner && !isPrems) return;
-		if (!global.db.data.settings[this.user.jid].public && !isOwner && !m.fromMe) return;
+		if (global.db.data.settings[this.user?.jid]?.gconly && !m.isGroup && !isOwner && !isPrems) return;
+		if (!global.db.data.settings[this.user?.jid]?.public && !isOwner && !m.fromMe) return;
 
 		if (m.isBaileys) return;
 		m.exp += Math.ceil(Math.random() * 10);
@@ -39,10 +39,38 @@ export async function handler(chatUpdate) {
 		let usedPrefix;
 		let _user = global.db.data && global.db.data.users && global.db.data.users[m.sender];
 
-		const groupMetadata = (m.isGroup ? (conn.chats[m.chat] || {}).metadata || (await this.groupMetadata(m.chat).catch((_) => null)) : {}) || {};
-		const participants = (m.isGroup ? groupMetadata.participants : []) || [];
-		const user = (m.isGroup ? participants.find((u) => conn.getJid(u.id) === m.sender) : {}) || {}; // User Data
-		const bot = (m.isGroup ? participants.find((u) => conn.getJid(u.id) == this.user.jid) : {}) || {}; // Your Data
+		let groupMetadata = (m.isGroup ? (conn.chats[m.chat] || {}).metadata || (await this.groupMetadata(m.chat).catch((_) => null)) : {}) || {};
+		let participants = (m.isGroup ? groupMetadata.participants : []) || [];
+		// LID era: a participant may be listed under @lid with phoneNumber/jid
+		// holding the @s.whatsapp.net form (or vice versa), and cached metadata
+		// can miss a promote when the event id form differs from the cached id.
+		// Match on ANY identity field; refresh stale metadata (throttled 60s per
+		// group) when a command arrives but bot/user admin state looks missing.
+		const _idsOf = (p) => [p?.id, p?.lid, p?.phoneNumber, p?.jid].map((v) => { try { return v ? conn.decodeJid(v) : null; } catch { return v || null; } }).filter(Boolean);
+		const _findPart = (targets) => {
+			const t = new Set(targets.map((v) => { try { return v ? conn.decodeJid(v) : null; } catch { return v || null; } }).filter(Boolean));
+			for (const v of [...t]) { try { const g = conn.getJid(v); if (g) t.add(g); } catch {} }
+			return participants.find((u) => _idsOf(u).some((id) => t.has(id) || t.has(conn.getJid(id)))) || {};
+		};
+		const _botIds = () => [this.user?.jid, this.user?.id, this.user?.lid];
+		const _userIds = () => [m.sender, m.key?.participant, m.key?.participantAlt, m.participant];
+		let user = m.isGroup ? _findPart(_userIds()) : {}; // User Data
+		let bot = m.isGroup ? _findPart(_botIds()) : {}; // Your Data
+		if (m.isGroup && /^[.!/#]/.test((m.text || '').trim()) && (!bot?.admin || !user?.admin)) {
+			global.__metaRefresh = global.__metaRefresh || {};
+			const _now = Date.now();
+			if (_now - (global.__metaRefresh[m.chat] || 0) > 60000) {
+				global.__metaRefresh[m.chat] = _now;
+				const _fresh = await this.groupMetadata(m.chat).catch(() => null);
+				if (_fresh && Array.isArray(_fresh.participants)) {
+					groupMetadata = _fresh;
+					participants = _fresh.participants;
+					if (conn.chats[m.chat]) conn.chats[m.chat].metadata = _fresh;
+					user = _findPart(_userIds());
+					bot = _findPart(_botIds());
+				}
+			}
+		}
 		const isRAdmin = user?.admin == 'superadmin' || false;
 		const isAdmin = isRAdmin || user?.admin == 'admin' || false; // Is User Admin?
 		const isBotAdmin = bot?.admin || false; // Are you Admin?
@@ -188,7 +216,7 @@ export async function handler(chatUpdate) {
 				if (xp > 200)
 					m.reply('Ngecit -_-'); // Hehehe
 				else m.exp += xp;
-				if (!isPrems && plugin.limit && global.db.data.users[m.sender].limit < plugin.limit * 1) {
+				if (!isPrems && plugin.limit && (global.db.data.users[m.sender]?.limit ?? 20) < plugin.limit * 1) {
 					this.reply(m.chat, `[❗]Your limit has run out, please buy via *${usedPrefix}buy limit*`, m);
 					continue; // Limit habis
 				}
@@ -291,7 +319,10 @@ export async function handler(chatUpdate) {
 		} catch (e) {
 			console.log(m, m.quoted, e);
 		}
-		if (global.db.data.settings[this.user.jid]?.autoread) await conn.readMessages([m.key]);
+		// Fire-and-forget: awaiting the read receipt here blocked the
+		// whole message pipeline on a network round trip for EVERY
+		// incoming message — in a busy group that made replies crawl.
+		if (global.db.data.settings[this.user?.jid]?.autoread) conn.readMessages([m.key]).catch(() => {});
 	}
 }
 
@@ -305,7 +336,14 @@ export async function participantsUpdate({ id, participants, action, simulate = 
 	if (global.db.data == null) await loadDatabase();
 	let chat = global.db.data.chats[id] || {};
 	let text = '';
-	const groupMetadata = (conn.chats[id] || {}).metadata || (await this.groupMetadata(id));
+	// Only fetch group metadata when a welcome/bye or detect message will
+	// actually be sent. Fetching it for every participants update (e.g.
+	// during a sub-bot history sync) floods WhatsApp with groupMetadata
+	// queries, trips its 429 rate-overlimit, and each failure surfaced as
+	// an unhandledRejection. A failed fetch degrades to {} (empty @desc).
+	const needsMetadata = ((action === 'add' || action === 'remove') && chat.welcome) || ((action === 'promote' || action === 'demote') && chat.detect);
+	if (!needsMetadata) return;
+	const groupMetadata = (conn.chats[id] || {}).metadata || (await this.groupMetadata(id).catch(() => ({})));
 	switch (action) {
 		case 'add':
 		case 'remove':
@@ -365,7 +403,7 @@ export async function deleteUpdate(message) {
 		let msg = this.serializeM(this.loadMessage(id));
 		if (!msg) return;
 		let chat = global.db.data.chats[msg.chat];
-		if (!chat.delete) return;
+		if (!chat?.delete) return;
 		await this.reply(
 			msg.chat,
 			`Detected @${participant.split`@`[0]} has deleted a message\nTo disable this feature, type\n*.enable delete*\n\nتم رصد @${participant.split`@`[0]} قام بحذف رسالة\nلإيقاف هذه الميزة، اكتب\n*.enable delete*`.trim(),

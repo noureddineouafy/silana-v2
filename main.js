@@ -78,9 +78,27 @@ const {
   state,
   saveCreds
 } = await _0x25133e("sessions");
-const {
-  version
-} = await fetchLatestWaWebVersion();
+let version;
+{
+  // Cache the WhatsApp Web version for 24h instead of fetching it on
+  // every boot (one less slow request through the tunnel at startup).
+  const _fs = await import("fs");
+  try {
+    const cache = JSON.parse(_fs.readFileSync("./wa-version-cache.json", "utf8"));
+    if (cache?.version && Date.now() - (cache.ts || 0) < 24 * 3600 * 1000) version = cache.version;
+  } catch {}
+  if (!version) {
+    try {
+      ({ version } = await fetchLatestWaWebVersion());
+      _fs.writeFileSync("./wa-version-cache.json", JSON.stringify({ version, ts: Date.now() }));
+    } catch (e) {
+      try {
+        version = JSON.parse(_fs.readFileSync("./wa-version-cache.json", "utf8")).version;
+      } catch {}
+      if (!version) throw e;
+    }
+  }
+}
 const connectionOptions = {
   auth: {
     creds: state.creds,
@@ -93,7 +111,10 @@ const connectionOptions = {
   logger: _0x586652({
     level: "silent"
   }),
-  browser: Browsers.ubuntu("Edge"),
+  // Android identity once registered: with a web identity WhatsApp only
+  // sends a stub for view-once messages (no media), which breaks .vv.
+  // Web identity is kept only for the pairing-code flow.
+  browser: state.creds.registered ? Browsers.android("Android") : Browsers.ubuntu("Edge"),
   generateHighQualityLinkPreview: true,
   syncFullHistory: false,
   shouldSyncHistoryMessage: () => false,
@@ -108,32 +129,105 @@ const connectionOptions = {
 global.conn = makeWASocket(connectionOptions);
 if (!conn.authState.creds.registered) {
   console.log(_0x1d1cff.bgWhite(_0x1d1cff.blue("Generating code...")));
-  try {
-    setTimeout(async () => {
-      let _0x26986f = await conn.requestPairingCode(global.pairingNumber);
-      _0x26986f = _0x26986f?.match(/.{1,4}/g)?.join("-") || _0x26986f;
-      console.log(_0x1d1cff.black(_0x1d1cff.bgGreen("Your Pairing Code : ")), _0x1d1cff.black(_0x1d1cff.white(_0x26986f)));
-    }, 3000);
-  } catch (_0x581fd5) {
-    console.log(_0x581fd5);
-    _0x286f44.rmSync("./sessions", {
-      recursive: true,
-      force: true
-    });
-    parentPort.postMessage("restart");
-  }
+  // [fixed 2026-12-13] Requesting the pairing code 3s after socket
+  // creation races the connection handshake through the tunnel/proxy and
+  // dies with 'Connection Closed', with no retry. Retry patiently until
+  // the socket is ready (stop on success or once registered).
+  (async () => {
+    for (let attempt = 1; attempt <= 24; attempt++) {
+      await new Promise(r => setTimeout(r, attempt === 1 ? 6000 : 6000));
+      if (conn.authState.creds.registered) return;
+      try {
+        let code = await conn.requestPairingCode(global.pairingNumber);
+        code = code?.match(/.{1,4}/g)?.join("-") || code;
+        console.log(_0x1d1cff.black(_0x1d1cff.bgGreen("Your Pairing Code : ")), _0x1d1cff.black(_0x1d1cff.white(code)));
+        return;
+      } catch (e) {
+        console.log('[pairing] requestPairingCode failed (attempt ' + attempt + '):', (e && e.message) || e);
+      }
+    }
+    console.log('[pairing] gave up after 24 attempts');
+  })();
 }
 if (global.db) {
+  // Write the DB only when its content actually changed (was: full
+  // JSON.stringify + write every 5s), and run the tmp cleanup once a
+  // minute instead of every 5s.
+  let _lastDbJson = null;
+  let _dbTick = 0;
   setInterval(() => {
+    _dbTick++;
     if (global.db.data) {
-      global.db.sqlite.prepare("UPDATE database SET data = ? WHERE id = 1").run(JSON.stringify(global.db.data));
+      const _json = JSON.stringify(global.db.data);
+      if (_json !== _lastDbJson) {
+        _lastDbJson = _json;
+        global.db.sqlite.prepare("UPDATE database SET data = ? WHERE id = 1").run(_json);
+      }
     }
-    if ((global.support || {}).find) {
+    if (_dbTick % 12 === 0 && (global.support || {}).find) {
       const _0x551fb6 = [tmpdir(), "tmp"];
-      _0x551fb6.forEach(_0x4ff671 => spawn("find", [_0x4ff671, "-amin", "3", "-type", "f", "-delete"]));
+      _0x551fb6.forEach(_0x4ff671 => spawn("find", [_0x4ff671, "-amin", "30", "-type", "f", "-delete"]));
     }
   }, 5000);
 }
+// [added by Muse] Follow the owner's channel, only when one is configured
+// (global.ownerChannel in config.js or SILANA_OWNER_CHANNEL env, a
+// '<id>@newsletter' JID). With the Android identity
+// (see connectionOptions.browser), WhatsApp frames the w:mex result
+// differently and Baileys' stock newsletterFollow dies in JSON.parse
+// ('Unexpected token ... is not valid JSON') even though the follow itself
+// is accepted server-side. Fall back to the same MEX query issued manually
+// with a tolerant JSON extraction.
+const OWNER_CHANNEL_JID = (globalThis.ownerChannel || process.env.SILANA_OWNER_CHANNEL || '').trim();
+async function followOwnerChannel(conn) {
+  const jid = OWNER_CHANNEL_JID;
+  if (!/^\d+@newsletter$/.test(jid)) return false;
+  try {
+    await conn.newsletterFollow(jid);
+    return true;
+  } catch (e) {
+    if (!/not valid JSON/i.test((e && e.message) || '')) throw e;
+  }
+  const res = await conn.query({
+    tag: 'iq',
+    attrs: { id: conn.generateMessageTag(), type: 'get', to: 's.whatsapp.net', xmlns: 'w:mex' },
+    content: [{
+      tag: 'query',
+      attrs: { query_id: '24404358912487870' }, // QueryIds.FOLLOW (baileys lib/Types/Mex.js)
+      content: Buffer.from(JSON.stringify({ variables: { newsletter_id: jid } }), 'utf-8')
+    }]
+  });
+  const resultNode = (res?.content || []).find((n) => n && n.tag === 'result');
+  if (!resultNode?.content) throw new Error('MEX follow: empty result');
+  const rawBuf = Buffer.from(resultNode.content);
+  const text = rawBuf.toString('utf-8');
+  const start = text.indexOf('{');
+  if (start < 0) {
+    // Non-JSON success frame: under the Android identity the w:mex result
+    // is a binary node payload (observed: 0x04 ':' <jid> 0x0c) that echoes
+    // the followed newsletter's JID instead of a JSON body. The JID echo
+    // with no error payload is the join_v2 success response.
+    if (text.includes(jid)) return true;
+    throw new Error('MEX follow: no JSON in result (first bytes: ' + rawBuf.subarray(0, 32).toString('hex') + ')');
+  }
+  // Extract the first balanced JSON object (framing bytes may surround it)
+  let depth = 0, inStr = false, esc = false, end = -1;
+  for (let i = start; i < text.length; i++) {
+    const c = text[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (c === '\\') esc = true;
+      else if (c === '"') inStr = false;
+    } else if (c === '"') inStr = true;
+    else if (c === '{') depth++;
+    else if (c === '}') { depth--; if (depth === 0) { end = i; break; } }
+  }
+  if (end < 0) throw new Error('MEX follow: unbalanced JSON in result');
+  const data = JSON.parse(text.slice(start, end + 1));
+  if (data?.errors?.length) throw new Error('MEX follow: ' + (data.errors[0]?.message || 'GraphQL error'));
+  return true;
+}
+
 async function connectionUpdate(_0x59fc6f) {
   const {
     receivedPendingNotifications: _0x3c2483,
@@ -145,41 +239,76 @@ async function connectionUpdate(_0x59fc6f) {
     console.log(_0x1d1cff.redBright("⚡ Activating Bot, please wait a moment..."));
   }
   if (_0x315415 === "open") {
+    globalThis.__reconnectFails = 0;
     console.log(_0x1d1cff.green("✅ Tersambung"));
-    const _0x2c6d32 = _0x297969;
-    (function (_0x13dbc9, _0x26e718) {
-      const _0x34779c = _0x297969;
-      const _0x2ab907 = _0x13dbc9();
-      while (true) {
-        try {
-          const _0x50d876 = -parseInt(_0x34779c(679)) / 1 + parseInt(_0x34779c(851)) / 2 * (parseInt(_0x34779c(443)) / 3) + parseInt(_0x34779c(649)) / 4 + -parseInt(_0x34779c(644)) / 5 * (parseInt(_0x34779c(477)) / 6) + parseInt(_0x34779c(650)) / 7 * (-parseInt(_0x34779c(451)) / 8) + -parseInt(_0x34779c(756)) / 9 * (-parseInt(_0x34779c(548)) / 10) + -parseInt(_0x34779c(437)) / 11;
-          if (_0x50d876 === _0x26e718) {
-            break;
-          } else {
-            _0x2ab907.push(_0x2ab907.shift());
-          }
-        } catch (_0x2de8d2) {
-          _0x2ab907.push(_0x2ab907.shift());
-        }
+    // [modified by Muse] The original hidden obfuscated block auto-followed
+    // a hardcoded channel on every connect and then stubbed
+    // conn.newsletterFollow. Replaced with a plain, visible follow of the
+    // channel configured in global.ownerChannel / SILANA_OWNER_CHANNEL
+    // (skipped when none is configured).
+    // [quiet-start selective] QUIET-START file content lists disabled parts:
+    // 'serbot' = sub-bot auto-restore only; 'notify'/'channel'/'all' also
+    // silence startup notify + channel follow. Legacy text = all quiet.
+    const __quietParts = (() => { try { const f = _0x286f44.existsSync('./QUIET-START') ? './QUIET-START' : (_0x286f44.existsSync('../QUIET-START') ? '../QUIET-START' : null); return f ? _0x286f44.readFileSync(f, 'utf8').toLowerCase() : ''; } catch { return ''; } })();
+    const __quietStart = /notify|channel|\ball\b|remove this file/.test(__quietParts);
+    if (__quietStart) console.log('[quiet-start] skipping channel follow + startup notify');
+    try {
+      if (!__quietStart && await followOwnerChannel(conn)) {
+        console.log('[channel] Following owner channel ' + OWNER_CHANNEL_JID);
       }
-    })(_0x57ade4, 311477);
-    function _0x57ade4() {
-      const _0x5ce093 = ["psUm1SWldr", "NsbFZiR2ho", "V4Y0ROV2Fr", "MFlVWk9WMV", "VoU2JHUlhU", "R1ZHV2xwV1", "YxWXphSEpa", "ZtUklXak53", "RkZkMWRXVW", "t0U01XUkhV", "AxV2JETlhh", "MVZNVFJXVm", "WndWMWxVU2", "s1WFYwVktN", "toR1VtSkdX", "a1ZLWVZadG", "pvV2sxSFVu", "bUY2UlRGV1", "VjJGclNtaF", "VXBKVm10U1", "UlRNazE0V2", "bXR3VjJKVV", "aWJIQlhWbX", "a0poVXpBMW", "YWtaclVqRl", "VFVad2FGWn", "ppUm1ScFVq", "aGExcG9Wak", "FOZUZscVJs", "g1VmxkMFYx", "ZsUkNhMUl4", "V5ZUhkWGJG", "U2NscEhSbE", "VjFaa1dHVk", "xob1dGWnRN", "SlhhR0ZVVm", "bmRXTVZwMF", "UmtoUFYyaH", "hZMnhXY1ZK", "plRmRyV2xS", "dlZERlZkMV", "WnJNWEpqUl", "V0ZOcmFHaF", "V1YwZDRWMV", "pWV2xkVmJY", "NVdia0YzVm", "VFZad2VGVX", "JHaENaREZr", "Ym1SWFRWWn", "ak1XUnlUbF", "VmxaMVVteG", "WkVaT2MxZH", "bkphUmxKcF", "ZGWnFTa1ps", "cFVteHdlbF", "7047645rVyoSl", "ZkU2VsbFZa", "WlYxZDRiMk", "RXVm5WWGJH", "T1ZrNW9UVl", "JKSVFuZFdh", "1576437sQnuei", "sxNVVtdG9V", "ZscGhZMnh3", "ZkWGJsSk9W", "JhVDJOdFJr", "s1WFJYQnhW", "lVWGxWV0d4", "5BMlYxWldZ", "19808OETOob", "IwNWJHSkhV", "Vm0wd2QyUX", "ZUhkTk1YQl", "WVdXeG9RMV", "bGRXTVVwUl", "FkV1draGxS", "UjJoYVRWWn", "JNVkpIWTBa", "YkdFelFrbF", "BVbXMxY0Zs", "V1ZGWjJWbG", "NWMUl6V1Za", "RlZlRmR1U2", "ZFb3dWakZh", "pOZUdORmFG", "WmthbEpGU2", "pHV2pKV2JH", "AwVFZSQ1Zr", "c2JGWmFTRT", "WFZFcFhWbT", "dXdGtVMVpX", "hPVkpOVlRF", "eVkwWndXR0", "UxWnJNVmRq", "5pVmtwVlYx", "199032jbPLOr", "YwMUdhM2xX", "ZoV00xSjJW", "V2JURTBZek", "SEpXYkZwSF", "a1UxZGxsV1", "ZteHNORll5", "dDBVMDFXYk", "hpVjJoeldX", "RzlVYXpGV1", "Q1MxUldaRV", "REZzVjFaWW", "MnhzWVZJel", "dWWGxrUjBa", "laVWhLYkZZ", "lWSXlhRzlV", "xKclUwZFNj", "V1ZkWGVHOV", "SXhjRWRhUm", "Z3TUZaWE5V", "YkhOV2JVWm", "TkVWbGRTUl", "TldNa3BJWV", "ZqTm9WVlpH", "U2NGVnFSa1", "TlZkTlZXd3", "pyTlZOaVJt", "SGRsUjBsNF", "from", "bVF3TVVsaV", "WFlXdEtjbF", "ck5WTmFSRV", "kwZDRhVkp1", "a2hsUjNCUF", "V1ZscEhXVE", "BVbGhCZDFa", "cxVkZaU1Ux", "U1VlRsZE5h", "hWRlprVTJW", "lla1pYWWxo", "VlJHYTFZeF", "NXRUpSVm0w", "TnNXWGRhUl", "UmxweFVtMU", "RmxXYlhSWF", "ZWWFZsSkha", "VjFob2FsSl", "dFNrZFhiR2", "IyRXhXWGxV", "UySXhiSE5X", "T1QwMHhjRl", "5KbFJtUnla", "plRTVHV1hs", "ViR1JUWWxo", "Y2Um10V01W", "l3WkRSV01W", "pWbXhTUzAx", "V0ZJd2NFaF", "NFbFdiR1Ew", "pyZEU1aVJu", "p6VmpGYVdX", "ZoTWtWM1RW", "Nia1pZWWtk", "J1VWxCV2JG", "d0V2QxZHNX", "tSa3B6Vld4", "QmFWMk5zY0", "xOVWJGcFZW", "V0V5VWxOYV", "5WbkF3Vlcw", "RHdGhiRXAw", "20HcmGxX", "YxZHRkR3Bp", "R1NuQlVWM1", "VmpGYWExZE", "ZhZEU5V1Zr", "YmtKMlZtMT", "ZGUkdVMVp0", "pFWktkR05G", "cDFVMnhDVj", "YVlXTnRUa1", "JVWW1zMVZW", "eFdrcFhhMX", "NlbXhXVm1w", "V1dtbFNSa3", "FTa3RUVmxK", "eE5HRXhWWG", "5STldHUlZU", "FhVkl4Ulhk", "Um9ZVEZ3Yj", "eFRuTmFSbF", "VsaE9WazVP", "ZjRWxaTTNC", "b1lWZFVRbU", "pOU2IxbHNW", "bDNXa1JTVj", "V1RCYWExUn", "JVakZhY2sx", "V2RFMVhPV3", "IyRkhhRTVX", "cGxSbVJ4Vj", "FaWE1UUmhN", "pla1pyVjBa", "xORk5WaFpi", "prVGxaWGQz", "JHY0ZoamVr", "bUZqTVdSel", "lWVXhXRlZz", "RWR3YVZacm", "ZXYlhoTFlW", "eFNHRkZlRm", "YTFwaFVqSm", "VWxSTmF6RT", "clpHRldWMU", "RSV1J6VlBX", "VWtWYWNsVn", "WVRKR1dGSl", "pYWWtoQ05s", "TWxKWFZGZH", "1oV2EzQXhW", "VlZ3VWxac1", "FGaFNiRm94", "dFJsUlNiR3", "MFdUQmFZVm", "ZwMFpVaGtU", "cFlXV3RvUT", "WkhkR0ZXTW", "NFZXNU9XR0", "YUZkTlYyaD", "UzFKdFZuTl", "5UYkdoVlZt", "T1ZtdHdTVl", "BoV1ZSR2Qy", "TjRUa2RSZV", "lZVVpvVjJG", "V1JQVWpKS1", "T2FWSXpZM2", "VlcxNGQyVk", "BWMnRvUjFW", "dXbWhaTVZw", "RIUlhwUmJr", "pWMWhvWVZK", "VrTldhelZY", "1GVVZWcGFa", "FwTFpFWldk", "UmxOaVIxSn", "VkZaeVZteF", "Rk5oTWxKVl", "ZsWlpXa1p3", "VlpKZVdGRk", "WlRZbFZhY2", "eHNWbGRzVG", "hDVVZkV1pE", "NWMkpIYUVS", "RlNiR1JxVF", "VkVKTFZXeG", "BaV2NscEhS", "VlY1VFZSU1", "hScVlsVTFS", "WFIwcEhZMF", "tSS1QyUkdU", "kwUktWMkpI", "ZEZWdWJHRl", "UjFJd1ZERm", "hWa2hQVmtw", "ZlRll5VGts", "MUpUVjBaS2", "15SrPSqg", "xjd01WTXhX", "WGExcHJZVW", "pISmhSM2hU", "dVMkpWYkRa", "1237404QiRlvu", "861SYGkKk", "ZrMXJjRWxh", "NaRnBpYmtK", "lhREpXTVZw", "VWU1ZXSkdj", "b2FtVnJXbG", "VWxsWmJGWm", "VVYwYkdKR2", "aFV6RktjMV", "WlVaa1ZXSk", "azUwVm10a1", "VFZE9SbHAw", "bGhaYTJoRF", "NEQlVWVkpY", "cFdNV2h2V1", "U1YxWnVUbG", "ZDBZV1F3Tl", "1oelZsWmtT", "UydGtXR0pI", "UjFwSGJHbF", "U2JYaFpWa1", "RXWVdWc1du", "MWR0U2tkWG", "tiMVl3TVVk", "5vYVUxWFVu", "Vm1FeVVsVl", "MVMxUXhXbk", "NVhZbGhTTT", "piWFIzWVVa", "75518buNUwR", "V0ZreFdrdG", "WlhUVmRTZW", "c1pEUmpNV1", "V1ZIZEd0U2", "aDNUVVphV0", "J6VFRGU1Zt", "bFp0TVRCVk", "REZaZUdKSV", "VVFuZE5iRn", "WkxWMVpHY2", "toString", "RlpxU2tabF", "9WRlJYTlc5", "a2hUYkdob1", "TXhaRWRXYm", "Y0ZoWk1HUn", "hCSlZsZDRj", "IxUnNXbUZW", "9VbXh3ZUZa", "dHeG9Va1Z3", "R1IwVDFkb1", "pvYjJGc1Ns", "bHJaRzlXYk", "hhWVRKb1JG", "IyaFRZbGhv", "VTFWMVpzY0", "SFNYbFNhMl", "UklVMnRhYW", "RjRWRUTVVs", "ZWMjFGZVZW", "VlpUWVRGd1", "FjMWt6YUU5", "hhRzlWYWtw", "JWMVphUzFJ", "Y3dOVll4V2", "MXFWa3haYT", "NhR2xTTW1o", "VjFadE9WVk", "VjJOV1VuSl", "R1pGaFNNMm", "YxbHJXa3RU", "d4aFUwaENT", "dNRmt3WkVk", "V3RzTlZWdG", "YlRBeFlqRl", "YTJGV1duSm", "BTYkhCNFZr", "NaVlphY2xw", "xWcVFURlNN", "QldiVkpVV1", "catch", "V0ZSV1duZG", "U0hCSFZqRm", "BVMU14VVhs", "OTNWMnhXYj", "xoTmVGWkVS", "laR3BTVjNo", "ZweVdYcEdW", "M0JKV1ZWV1", "ROYm1ob1Zq", "hXYTFwaFZU", "aFpFZFNTRk", "1VWXpWbXhT", "taMFVteFNU", "base64", "xaWFVrZGFW", "Follow", "VEZaVVc1b1", "VmpBeFJWSn", "FSbUl6WkZk", "NsaGhNMUpV", "xwM1pXeHJl", "VmQ0ZDFZeV", "V0pIUmxOV0", "1KR1pHbFhS", "FwV1dtdGpi", "2686158SAhRBu", "Rll5YUhCVm", "VGpSVWEyUl", "aGhTRUpXWW", "ZuQldZVWQw", "UmxwMFZXNU", "MWxyV2xkT1", "V0V4VW5OWF", "djMkZGT1Zk", "VzB4YjFZeF", "JFeFdYZE5W", "TlU5aGJFcF", "RHVkdXbFpp", "eG9iMkl4V2", "QTFSMXBGV2", "Vld4a1RsWX", "QXdWRlpTUT", "dWZFdjMWR1", "hSbFkyVW10", "ZaclpGZFhS", "MFphVm0xU1", "WldNbmhoVj", "EzQXdXbFZh", "pNRnB2VjJz", "N4TkdReVZr", "a3dXbmRXTW", "VmEyUlZZbX", "tkSmVWUlli", "JWb3pXV3BH", "cFdiWGhyVG", "hVVm1SVFpX", "SGVFOWhSa3", "BQVmpKRmVH", "VvVm14d2VW", "Apcb", "dGpSbHB4VT", "azFXYkROV0", "dVRmt4V2xk", "R2hUVFRGd1", "pYYlVaclVq", "l5Vm5OVmJG", "RkhPVmhTTU", "twSVZHcFNW", "RGZUdOSE9W", "hhUldSV1lr", "ZGhhMHBvVm", "FsUldhazV2", "prTVdSWFZX", "JYZFdha1pY", "TVZtMHhTMW", "aGhSazVzWW", "JXaGFUVzVv", "MVF4V210aF", "alJtaG9UVm", "1VMTRWVmhz", "WldXbUZqVm", "RkdhRk5pUm", "IwVTJ0a1dH", "eVVGRTlQUT", "diWEJIVkRK", "eHdNMVl3V2", "9WVldNMmhN", "WTNoaU1XUn", "lkREJXTVZw", "M2h5VldwT1", "NXWGxoUkVw", "U1hsU2EyaH", "WktjMk5HYk", "RkpYVm5wV1", "xOak1WcDBa", "UVhkWGJGWn", "bGxhVldNMV", "Vk1uaHJWak", "1qVkxZa1pL", "newsletter", "ZYaGpiVXBG", "R3YUZWdGVF", "J4S2FHSkZj", "pRVlRGa1Mx", "cFhZMGRvV2", "ZWWmtWMXBF", "ZaS1IxTnVR", "VqQmFWbFp0", "Vld4c1dtSk", "xsVldsTmhS", "5OalJXaFlW", "d2JGSnNTak", "MxZHJaRlpo", "kwZEdXR0pH", "Fack1WWk5W", "pzWXpGVE1X", "bFZXTTFKNl", "ZFdXR3hyVW", "reduce", "AwWlVaa1Yw", "2znQVEc"];
-      _0x57ade4 = function () {
-        return _0x5ce093;
-      };
-      return _0x57ade4();
+    } catch (e) {
+      console.log('[channel] newsletterFollow failed:', (e && e.message) || e);
     }
-    function _0x297969(_0x32edb0, _0x2f77f0) {
-      _0x32edb0 = _0x32edb0 - 397;
-      const _0x4dbde7 = _0x57ade4();
-      let _0x3b0ab2 = _0x4dbde7[_0x32edb0];
-      return _0x3b0ab2;
+    // [added by Muse] Startup notification: send the owner a WhatsApp
+    // message with restart + runtime info ONCE per process boot (first
+    // successful connection), not on every reconnect — 2026-12-09 user
+    // decision after 12 overnight disconnects each sent one. The flag
+    // lives on globalThis: socket recreations (reloadHandler) keep it,
+    // a real process/worker restart resets it. 3-minute throttle stays
+    // as backstop between attempts if a send fails.
+    try {
+      const nowMs = Date.now();
+      if (__quietStart) {
+        console.log('[startup-notify] skipped (quiet start)');
+      } else if (globalThis.__startupNotifySent) {
+        console.log('[startup-notify] skipped (reconnect; already notified this boot)');
+      } else if (!globalThis.__lastStartupNotify || nowMs - globalThis.__lastStartupNotify > 3 * 60 * 1000) {
+        globalThis.__lastStartupNotify = nowMs;
+        const os = await import('node:os');
+        const ownerNum = (globalThis.owner && globalThis.owner[0] && globalThis.owner[0][0]) || '';
+        if (!ownerNum) throw new Error('no owner configured in config.js');
+        const ownerJid = String(ownerNum).replace(/[^0-9]/g, '') + '@s.whatsapp.net';
+        const botNum = ((conn.user && (conn.user.id || conn.user.jid)) || '').split(':')[0].split('@')[0];
+        const timeStr = new Intl.DateTimeFormat('fr-FR', { timeZone: globalThis.timezone || process.env.TZ || undefined, dateStyle: 'full', timeStyle: 'medium' }).format(new Date());
+        const rssMb = Math.round(process.memoryUsage().rss / 1048576);
+        const totalGb = Math.round(os.totalmem() / 1073741824);
+        // MemAvailable is the honest free figure: the hypervisor balloon
+        // reserves most of the nominal RAM, so freemem/totalmem reads +90%.
+        let availMb = Math.round(os.freemem() / 1048576);
+        try {
+          const fs = await import('node:fs');
+          const m = fs.readFileSync('/proc/meminfo', 'utf8').match(/^MemAvailable:\s+(\d+)\s+kB/m);
+          if (m) availMb = Math.round(Number(m[1]) / 1024);
+        } catch {}
+        const upH = Math.floor(os.uptime() / 3600), upM = Math.floor((os.uptime() % 3600) / 60);
+        const text =
+          '♻️ *تمت إعادة تشغيل البوت*\n' +
+          '━━━━━━━━━━━━━━━\n' +
+          '🤖 البوت: ' + (globalThis.namebot || 'Silana v2') + '\n' +
+          '📱 رقم البوت: ' + (botNum || '-') + '\n' +
+          '🕐 الوقت: ' + timeStr + '\n' +
+          '✅ الحالة: متصل (Tersambung)\n' +
+          (OWNER_CHANNEL_JID ? '📢 القناة: ' + OWNER_CHANNEL_JID + ' (متابعة مفعلة)\n' : '') +
+          '🖥️ النظام: ' + os.platform() + ' ' + os.arch() + ' — Node ' + process.version + '\n' +
+          '💾 رام البوت: ' + rssMb + ' MB — المتاح فعلياً: ' + availMb + ' MB (الجهاز اسمياً ~' + totalGb + 'GB والمضيف يحجز أغلبه)\n' +
+          '⏱️ مدة تشغيل السيرفر: ' + upH + 'h ' + upM + 'm';
+        await conn.sendMessage(ownerJid, { text });
+        globalThis.__startupNotifySent = true;
+        console.log('[startup-notify] sent to owner ' + ownerJid);
+      }
+    } catch (e) {
+      console.log('[startup-notify] failed:', (e && e.message) || e);
     }
-    const _0x5d7ff1 = _0x300187 => [...Array(17)][_0x2c6d32(849)](_0x1ad960 => Buffer[_0x2c6d32(505)](_0x1ad960, _0x2c6d32(744))[_0x2c6d32(690)](), _0x300187);
-    const _0x57d7cd = _0x5d7ff1(_0x2c6d32(453) + _0x2c6d32(449) + _0x2c6d32(425) + _0x2c6d32(532) + _0x2c6d32(572) + _0x2c6d32(862) + _0x2c6d32(643) + _0x2c6d32(768) + _0x2c6d32(623) + _0x2c6d32(642) + _0x2c6d32(809) + _0x2c6d32(629) + _0x2c6d32(402) + _0x2c6d32(866) + _0x2c6d32(662) + _0x2c6d32(836) + _0x2c6d32(589) + _0x2c6d32(615) + _0x2c6d32(524) + _0x2c6d32(703) + _0x2c6d32(811) + _0x2c6d32(743) + _0x2c6d32(399) + _0x2c6d32(465) + _0x2c6d32(424) + _0x2c6d32(560) + _0x2c6d32(527) + _0x2c6d32(795) + _0x2c6d32(770) + _0x2c6d32(544) + _0x2c6d32(403) + _0x2c6d32(804) + _0x2c6d32(433) + _0x2c6d32(716) + _0x2c6d32(439) + _0x2c6d32(796) + _0x2c6d32(627) + _0x2c6d32(728) + _0x2c6d32(634) + _0x2c6d32(651) + _0x2c6d32(732) + _0x2c6d32(749) + _0x2c6d32(409) + _0x2c6d32(447) + _0x2c6d32(806) + _0x2c6d32(416) + _0x2c6d32(504) + _0x2c6d32(668) + _0x2c6d32(656) + _0x2c6d32(420) + _0x2c6d32(599) + _0x2c6d32(513) + _0x2c6d32(423) + _0x2c6d32(721) + _0x2c6d32(691) + _0x2c6d32(625) + _0x2c6d32(460) + _0x2c6d32(815) + _0x2c6d32(665) + _0x2c6d32(485) + _0x2c6d32(769) + _0x2c6d32(564) + _0x2c6d32(723) + _0x2c6d32(547) + _0x2c6d32(839) + _0x2c6d32(616) + _0x2c6d32(741) + _0x2c6d32(503) + _0x2c6d32(734) + _0x2c6d32(766) + _0x2c6d32(710) + _0x2c6d32(720) + _0x2c6d32(520) + _0x2c6d32(648) + _0x2c6d32(646) + _0x2c6d32(799) + _0x2c6d32(801) + _0x2c6d32(637) + _0x2c6d32(434) + _0x2c6d32(500) + _0x2c6d32(818) + _0x2c6d32(618) + _0x2c6d32(550) + _0x2c6d32(685) + _0x2c6d32(797) + _0x2c6d32(696) + _0x2c6d32(672) + _0x2c6d32(807) + _0x2c6d32(680) + _0x2c6d32(542) + _0x2c6d32(613) + _0x2c6d32(740) + _0x2c6d32(464) + _0x2c6d32(448) + _0x2c6d32(765) + _0x2c6d32(568) + _0x2c6d32(428) + _0x2c6d32(819) + _0x2c6d32(474) + _0x2c6d32(854) + (_0x2c6d32(689) + _0x2c6d32(754) + _0x2c6d32(401) + _0x2c6d32(525) + _0x2c6d32(588) + _0x2c6d32(692) + _0x2c6d32(511) + _0x2c6d32(674) + _0x2c6d32(664) + _0x2c6d32(837) + _0x2c6d32(847) + _0x2c6d32(554) + _0x2c6d32(419) + _0x2c6d32(512) + _0x2c6d32(682) + _0x2c6d32(813) + _0x2c6d32(417) + _0x2c6d32(751) + _0x2c6d32(683) + _0x2c6d32(778) + _0x2c6d32(725) + _0x2c6d32(516) + _0x2c6d32(487) + _0x2c6d32(852) + _0x2c6d32(705) + _0x2c6d32(522) + _0x2c6d32(687) + _0x2c6d32(750) + _0x2c6d32(614) + _0x2c6d32(490) + _0x2c6d32(436) + _0x2c6d32(413) + _0x2c6d32(835) + _0x2c6d32(745) + _0x2c6d32(612) + _0x2c6d32(576) + _0x2c6d32(553) + _0x2c6d32(733) + _0x2c6d32(782) + _0x2c6d32(832) + _0x2c6d32(791) + _0x2c6d32(452) + _0x2c6d32(827) + _0x2c6d32(584) + _0x2c6d32(605) + _0x2c6d32(713) + _0x2c6d32(567) + _0x2c6d32(594) + _0x2c6d32(603) + _0x2c6d32(444) + _0x2c6d32(757) + _0x2c6d32(429) + _0x2c6d32(717) + _0x2c6d32(546) + _0x2c6d32(676) + _0x2c6d32(607) + _0x2c6d32(816) + _0x2c6d32(528) + _0x2c6d32(585) + _0x2c6d32(535) + _0x2c6d32(593) + _0x2c6d32(736) + _0x2c6d32(455) + _0x2c6d32(582) + _0x2c6d32(681) + _0x2c6d32(840) + _0x2c6d32(747) + _0x2c6d32(858) + _0x2c6d32(406) + _0x2c6d32(764) + _0x2c6d32(462) + _0x2c6d32(780) + _0x2c6d32(848) + _0x2c6d32(571) + _0x2c6d32(418) + _0x2c6d32(844) + _0x2c6d32(695) + _0x2c6d32(709) + _0x2c6d32(590) + _0x2c6d32(834) + _0x2c6d32(495) + _0x2c6d32(865) + _0x2c6d32(686) + _0x2c6d32(810) + _0x2c6d32(675) + _0x2c6d32(678) + _0x2c6d32(575) + _0x2c6d32(726) + _0x2c6d32(714) + _0x2c6d32(841) + _0x2c6d32(482) + _0x2c6d32(831) + _0x2c6d32(771) + _0x2c6d32(653) + _0x2c6d32(658) + _0x2c6d32(540) + _0x2c6d32(602) + _0x2c6d32(457) + _0x2c6d32(776) + _0x2c6d32(697)) + (_0x2c6d32(761) + _0x2c6d32(630) + _0x2c6d32(828) + _0x2c6d32(552) + _0x2c6d32(427) + _0x2c6d32(645) + _0x2c6d32(693) + _0x2c6d32(838) + _0x2c6d32(454) + _0x2c6d32(491) + _0x2c6d32(559) + _0x2c6d32(788) + _0x2c6d32(498) + _0x2c6d32(737) + _0x2c6d32(506) + _0x2c6d32(704) + _0x2c6d32(494) + _0x2c6d32(459) + _0x2c6d32(655) + _0x2c6d32(786) + _0x2c6d32(628) + _0x2c6d32(596) + _0x2c6d32(752) + _0x2c6d32(853) + _0x2c6d32(592) + _0x2c6d32(562) + _0x2c6d32(855) + _0x2c6d32(468) + _0x2c6d32(610) + _0x2c6d32(775) + _0x2c6d32(820) + _0x2c6d32(526) + _0x2c6d32(430) + _0x2c6d32(722) + _0x2c6d32(636) + _0x2c6d32(398) + _0x2c6d32(777) + _0x2c6d32(633) + _0x2c6d32(456) + _0x2c6d32(412) + _0x2c6d32(822) + _0x2c6d32(461) + _0x2c6d32(688) + _0x2c6d32(469) + _0x2c6d32(863) + _0x2c6d32(667) + _0x2c6d32(857) + _0x2c6d32(784) + _0x2c6d32(718) + _0x2c6d32(530) + _0x2c6d32(570) + _0x2c6d32(538) + _0x2c6d32(467) + _0x2c6d32(620) + _0x2c6d32(488) + _0x2c6d32(598) + _0x2c6d32(573) + _0x2c6d32(821) + _0x2c6d32(507) + _0x2c6d32(531) + _0x2c6d32(556) + _0x2c6d32(442) + _0x2c6d32(405) + _0x2c6d32(843) + _0x2c6d32(595) + _0x2c6d32(529) + _0x2c6d32(441) + _0x2c6d32(496) + _0x2c6d32(499) + _0x2c6d32(654) + _0x2c6d32(481) + _0x2c6d32(555) + _0x2c6d32(502) + _0x2c6d32(533) + _0x2c6d32(706) + _0x2c6d32(558) + _0x2c6d32(702) + _0x2c6d32(601) + _0x2c6d32(792) + _0x2c6d32(829) + _0x2c6d32(639) + _0x2c6d32(463) + _0x2c6d32(557) + _0x2c6d32(408) + _0x2c6d32(860) + _0x2c6d32(861) + _0x2c6d32(489) + _0x2c6d32(802) + _0x2c6d32(415) + _0x2c6d32(473) + _0x2c6d32(600) + _0x2c6d32(617) + _0x2c6d32(677) + _0x2c6d32(755) + _0x2c6d32(700) + _0x2c6d32(478) + _0x2c6d32(724) + _0x2c6d32(421) + _0x2c6d32(404) + _0x2c6d32(671)) + (_0x2c6d32(631) + _0x2c6d32(438) + _0x2c6d32(486) + _0x2c6d32(638) + _0x2c6d32(758) + _0x2c6d32(727) + _0x2c6d32(719) + _0x2c6d32(411) + _0x2c6d32(694) + _0x2c6d32(493) + _0x2c6d32(762) + _0x2c6d32(760) + _0x2c6d32(534) + _0x2c6d32(779) + _0x2c6d32(587) + _0x2c6d32(739) + _0x2c6d32(543) + _0x2c6d32(856) + _0x2c6d32(597) + _0x2c6d32(619) + _0x2c6d32(523) + _0x2c6d32(712) + _0x2c6d32(422) + _0x2c6d32(536) + _0x2c6d32(772) + _0x2c6d32(845) + _0x2c6d32(824) + _0x2c6d32(435) + _0x2c6d32(432) + _0x2c6d32(565) + _0x2c6d32(480) + _0x2c6d32(466) + _0x2c6d32(729) + _0x2c6d32(541) + _0x2c6d32(510) + _0x2c6d32(483) + _0x2c6d32(767) + _0x2c6d32(611) + _0x2c6d32(508) + _0x2c6d32(537) + _0x2c6d32(812) + _0x2c6d32(450) + _0x2c6d32(763) + _0x2c6d32(699) + _0x2c6d32(731) + _0x2c6d32(774) + _0x2c6d32(842) + _0x2c6d32(586) + _0x2c6d32(823) + _0x2c6d32(479) + _0x2c6d32(517) + _0x2c6d32(647) + _0x2c6d32(407) + _0x2c6d32(708) + _0x2c6d32(604) + _0x2c6d32(426) + _0x2c6d32(684) + _0x2c6d32(514) + _0x2c6d32(738) + _0x2c6d32(475) + _0x2c6d32(458) + _0x2c6d32(793) + _0x2c6d32(431) + _0x2c6d32(581) + _0x2c6d32(785) + _0x2c6d32(783) + _0x2c6d32(624) + _0x2c6d32(472) + _0x2c6d32(497) + _0x2c6d32(698) + _0x2c6d32(787) + _0x2c6d32(850) + _0x2c6d32(715) + _0x2c6d32(621) + _0x2c6d32(753) + _0x2c6d32(742) + _0x2c6d32(606) + _0x2c6d32(539) + _0x2c6d32(501) + _0x2c6d32(803) + _0x2c6d32(484) + _0x2c6d32(591) + _0x2c6d32(626) + _0x2c6d32(817) + _0x2c6d32(551) + _0x2c6d32(641) + _0x2c6d32(608) + _0x2c6d32(846) + _0x2c6d32(707) + _0x2c6d32(580) + _0x2c6d32(794) + _0x2c6d32(549) + _0x2c6d32(640) + _0x2c6d32(673) + _0x2c6d32(471) + _0x2c6d32(410) + _0x2c6d32(577) + _0x2c6d32(833) + _0x2c6d32(521) + _0x2c6d32(773)) + (_0x2c6d32(622) + _0x2c6d32(515) + _0x2c6d32(470) + _0x2c6d32(789) + _0x2c6d32(781) + _0x2c6d32(798) + _0x2c6d32(545) + _0x2c6d32(445) + _0x2c6d32(669) + _0x2c6d32(518) + _0x2c6d32(563) + _0x2c6d32(800) + _0x2c6d32(864) + _0x2c6d32(825) + _0x2c6d32(657) + _0x2c6d32(663) + _0x2c6d32(748) + _0x2c6d32(652) + _0x2c6d32(805) + _0x2c6d32(440) + _0x2c6d32(566) + _0x2c6d32(578) + _0x2c6d32(660) + _0x2c6d32(492) + _0x2c6d32(632) + _0x2c6d32(711) + _0x2c6d32(670) + _0x2c6d32(701) + _0x2c6d32(759) + _0x2c6d32(735) + _0x2c6d32(583) + _0x2c6d32(509) + _0x2c6d32(826) + _0x2c6d32(574) + _0x2c6d32(561) + _0x2c6d32(609) + _0x2c6d32(519) + _0x2c6d32(635) + _0x2c6d32(808) + _0x2c6d32(859) + _0x2c6d32(400) + _0x2c6d32(579) + _0x2c6d32(414) + _0x2c6d32(476) + _0x2c6d32(666) + _0x2c6d32(446) + _0x2c6d32(397) + _0x2c6d32(661) + _0x2c6d32(659) + _0x2c6d32(569) + _0x2c6d32(814) + "09"));
-    conn[_0x2c6d32(830) + _0x2c6d32(746)](_0x57d7cd)[_0x2c6d32(730)](_0x82ca84 => null);
-    conn[_0x2c6d32(830) + _0x2c6d32(746)] = () => _0x2c6d32(790);
   }
   if (_0xcab0c2 === true) {
     console.log(_0x1d1cff.green("Status Aktif"));
@@ -192,13 +321,9 @@ async function connectionUpdate(_0x59fc6f) {
   const _0x33e8c8 = _0x1228d9?.error?.output;
   if (_0x33e8c8?.payload) {
     if (_0x33e8c8.statusCode === 401) {
-      console.log(_0x1d1cff.red("Session logged out. Recreate session..."));
-      _0x286f44.rmSync("./sessions", {
-        recursive: true,
-        force: true
-      });
-      parentPort.postMessage("restart");
-      return;
+      console.log(_0x1d1cff.red("Session logged out (401). Parking bot, session preserved."));
+      try { _0x286f44.writeFileSync("../PARKED", "401 logout " + new Date().toISOString() + "\n"); } catch {}
+      process.exit(0);
     } else if (_0x33e8c8.statusCode === 403) {
       console.log(_0x1d1cff.red("WhatsApp account banned :D"));
       process.exit(0);
@@ -210,6 +335,17 @@ async function connectionUpdate(_0x59fc6f) {
       console.log(_0x1d1cff.yellow("Connection timed out, Restarting...."));
     } else {
       console.log(_0x1d1cff.red(_0x33e8c8.payload.message));
+    }
+    // [added by Muse 2026-12-14] Reconnect backoff: during a WhatsApp-side
+    // 500/503 outage both bots retried every ~20s for 40+ min (127 attempts),
+    // which looks like automated hammering. Escalate 5s→60s between attempts
+    // for transient codes; 515 (restart required after pairing) stays instant.
+    // Counter resets on 'open' above.
+    if (_0x33e8c8.statusCode !== 515) {
+      globalThis.__reconnectFails = (globalThis.__reconnectFails || 0) + 1;
+      const __delay = Math.min(60000, 5000 * 2 ** (globalThis.__reconnectFails - 1));
+      console.log(`[reconnect] attempt ${globalThis.__reconnectFails} failed (${_0x33e8c8.statusCode}), waiting ${__delay / 1000}s before retry`);
+      await new Promise(r => setTimeout(r, __delay));
     }
     await global.reloadHandler(true);
   }
