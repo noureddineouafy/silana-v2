@@ -1,3 +1,11 @@
+<p align="center">
+  <img src="assets/silana-banner.gif" alt="Silana AI" width="720"/>
+</p>
+
+<p align="center">
+  <img src="assets/icon.png" alt="Silana icon" width="96" height="96"/>
+</p>
+
 <div align="center">
 
 # ✦ Silana v2 ✦
