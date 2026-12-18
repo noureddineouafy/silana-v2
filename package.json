@@ -42,7 +42,7 @@
     "awesome-phonenumber": "^2.68.0",
     "axios": "^1.6.0",
     "yt-search": "*",
-    "baileys": "7.2.3",
+    "baileys": "7.2.4",
     "better-sqlite3": "^12.5.0",
     "chalk": "^5.0.0",
     "node-fetch": "*",
