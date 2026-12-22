@@ -5,7 +5,7 @@
 // الاستعمال:
 //   .dars جمع الكسور — السادس ابتدائي
 //   .dars فيزياء | الثانية باك | قانون أوم
-//   .درس اشرح لي المعادلات من الدرجة الأولى — الثالثة إعدادي
+//   .dars اشرح لي المعادلات من الدرجة الأولى — الثالثة إعدادي
 
 const LEVELS = [
     { k: ['ابتدائي', 'ابتدائى'], label: 'ابتدائي' },
@@ -117,5 +117,5 @@ let handler = async (m, { conn, text, usedPrefix, command }) => {
 
 handler.help = ['dars']
 handler.tags = ['morocco']
-handler.command = /^(dars|درس|شرح|sharh)$/i
+handler.command = /^(dars|sharh)$/i
 export default handler

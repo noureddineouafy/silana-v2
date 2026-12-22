@@ -1,4 +1,4 @@
-// .خيار_استطلاع / .addpoll — poll members can add options to
+// .addpoll / .addpoll — poll members can add options to
 // (2026-12-09). WhatsApp beta adds allowAddOption to
 // PollCreationMessage (forks: endTime/hideParticipantName/
 // allowAddOption appended after correctAnswer=8, i.e. fields
@@ -59,8 +59,8 @@ export async function relayAddOptionPoll(conn, chat, { question, options }) {
 }
 
 const USAGE = '🗳️ *استطلاع بخيارات مفتوحة*\n' +
-  '◦ *.خيار_استطلاع <السؤال> | <اختيار1> | <اختيار2>*\n' +
-  'مثال: *.خيار_استطلاع شنو نلعبو؟ | كرة | شطرنج*\n' +
+  '◦ *.addpoll <السؤال> | <اختيار1> | <اختيار2>*\n' +
+  'مثال: *.addpoll شنو نلعبو؟ | كرة | شطرنج*\n' +
   'الأعضاء يقدرو يزيدو اختيارات ديالهم إلا بان ليهم زر الإضافة في واتساب ديالهم.'
 
 let handler = async (m, { conn, text }) => {
@@ -78,7 +78,7 @@ let handler = async (m, { conn, text }) => {
   }
 }
 
-handler.help = ['خيار_استطلاع', 'addpoll']
+handler.help = ["addpoll"]
 handler.tags = ['airich']
-handler.command = /^(addpoll|خيار_استطلاع)$/i
+handler.command = /^(addpoll)$/i
 export default handler

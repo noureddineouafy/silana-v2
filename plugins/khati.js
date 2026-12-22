@@ -1,6 +1,6 @@
-// .خطي / .khati — handwriting page (2026-12-06, user pick #7):
-//   .خطي <text>            -> the text rendered as handwriting on a
-//   reply to a text + .خطي    ruled notebook page (Aref Ruqaa — the
+// .khati / .khati — handwriting page (2026-12-06, user pick #7):
+//   .khati <text>            -> the text rendered as handwriting on a
+//   reply to a text + .khati    ruled notebook page (Aref Ruqaa — the
 //                             ruqaa style taught in Moroccan schools —
 //                             dark-blue "pen" ink, red margin line).
 // RENDERING LESSON (verified 2026-12-06): this host's ffmpeg drawtext
@@ -132,7 +132,7 @@ let handler = async function (m, ctx) {
   let text = String(ctx.text || '').trim()
   if (!text && m.quoted && typeof m.quoted.text === 'string') text = m.quoted.text.trim()
   if (!text) {
-    return conn.sendMessage(m.chat, { text: '✍️ كتب النص: *.خطي <النص>* ولا رد على رسالة نصية بـ *.خطي*' }, { quoted: m })
+    return conn.sendMessage(m.chat, { text: '✍️ كتب النص: *.khati <النص>* ولا رد على رسالة نصية بـ *.khati*' }, { quoted: m })
   }
   if (text.length > 1500) text = text.slice(0, 1500)
   if (inflight.has(key)) return conn.sendMessage(m.chat, { text: '⏳ الكتابة خدامة…' }, { quoted: m })
@@ -153,8 +153,8 @@ let handler = async function (m, ctx) {
   }
 }
 
-handler.help = ['خطي', 'khati']
+handler.help = ["khati"]
 handler.tags = ['tools', 'fun']
-handler.command = /^(khati|خطي|اكتبلي)$/i
+handler.command = /^(khati)$/i
 
 export default handler

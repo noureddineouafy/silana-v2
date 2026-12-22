@@ -1,4 +1,4 @@
-// .تاريخ_مجموعة / .grouphistory — group message-history sharing (7.2.0).
+// .grouphistory / .grouphistory — group message-history sharing (7.2.0).
 // groupMemberShareHistoryMode(jid, mode) sets who may share recent
 // history with new members; chatModify({groupHistoryToggle}) sets the
 // per-group share preference. Admin/owner only; bot must be admin.
@@ -55,9 +55,9 @@ async function setHistoryMode(conn, chat, mode) {
   throw new Error('ردّ واتساب غير مقروء: ' + (joined || 'إطار فارغ'))
 }
 const USAGE = '🕘 *مشاركة تاريخ المجموعة مع الأعضاء الجدد* (جديدة في Baileys 7.2)\n' +
-  '◦ *.تاريخ_مجموعة الكل* — أي عضو يستطيع مشاركة آخر الرسائل مع المنضم الجديد\n' +
-  '◦ *.تاريخ_مجموعة المشرفون* — المشاركة للمشرفين فقط\n' +
-  '◦ *.تاريخ_مجموعة تشغيل* / *إيقاف* — تفعيل/تعطيل تفضيل المشاركة لهذه المجموعة\n' +
+  '◦ *.grouphistory الكل* — أي عضو يستطيع مشاركة آخر الرسائل مع المنضم الجديد\n' +
+  '◦ *.grouphistory المشرفون* — المشاركة للمشرفين فقط\n' +
+  '◦ *.grouphistory تشغيل* / *إيقاف* — تفعيل/تعطيل تفضيل المشاركة لهذه المجموعة\n' +
   'English: *.grouphistory all|admins|on|off*'
 
 let handler = async (m, { conn, text, isAdmin, isOwner, isBotAdmin }) => {
@@ -97,7 +97,7 @@ let handler = async (m, { conn, text, isAdmin, isOwner, isBotAdmin }) => {
       (isBotAdmin ? '.' : ' — غالبًا لأن البوت ليس مشرفًا في هذه المجموعة.'))
   }
 }
-handler.help = ['تاريخ_مجموعة', 'grouphistory']
+handler.help = ["grouphistory"]
 handler.tags = ['airich']
-handler.command = /^(grouphistory|تاريخ_مجموعة|تاريخ_المجموعة)$/i
+handler.command = /^(grouphistory)$/i
 export default handler

@@ -174,5 +174,5 @@ handler = async (m, ctx) => {
 }
 handler.help = ['pharmacie']
 handler.tags = ['morocco']
-handler.command = ['pharmacie', 'صيدلية']
+handler.command = ["pharmacie"]
 export default handler

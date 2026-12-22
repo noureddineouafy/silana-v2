@@ -1,4 +1,4 @@
-// .خطوات / .steps — Meta AI-style step progress, morphing checklist.
+// .steps / .steps — Meta AI-style step progress, morphing checklist.
 // v1 (2026-12-08) rode the AIRich richResponseMessage envelope +
 // BotProgressIndicatorMetadata; owner's phone rendered it as
 // "You received a message but your version of WhatsApp doesn't
@@ -102,13 +102,13 @@ let handler = async (m, { conn, text }) => {
     await runSteps(conn, m.chat, topic)
   } catch (e) {
     console.log('[steps] failed:', e && e.stack || e)
-    return m.reply('❌ ما نجحاتش الخطوات. عاود المحاولة من بعد شوية.\nالاستعمال: *.خطوات* ولا *.خطوات <الموضوع>*')
+    return m.reply('❌ ما نجحاتش الخطوات. عاود المحاولة من بعد شوية.\nالاستعمال: *.steps* ولا *.steps <الموضوع>*')
   } finally {
     inFlight.delete(m.chat)
   }
 }
-handler.help = ['خطوات', 'steps']
+handler.help = ["steps"]
 handler.tags = ['airich']
-handler.command = /^(خطوات|steps)$/i
+handler.command = /^(steps)$/i
 export { stepsFor, checklistText, runSteps }
 export default handler

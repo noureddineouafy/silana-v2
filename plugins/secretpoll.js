@@ -1,4 +1,4 @@
-// .استطلاع_سري / .secretpoll + .استطلاع_مؤقت / .timedpoll
+// .secretpoll / .secretpoll + .secretpoll / .timedpoll
 // (2026-12-09). Sibling fields of addpoll's allowAddOption (11):
 // forks/WA beta append endTime=9 (int64, unix SECONDS — fork docs
 // use Date.now()/1000) and hideParticipantName=10 (bool) after
@@ -83,9 +83,9 @@ export async function relaySecretPoll(conn, chat, { question, options, hide, min
 }
 
 const USAGE = '🗳️ *استطلاع سري / مؤقت*\n' +
-  '◦ *.استطلاع_سري <السؤال> | <اختيار1> | <اختيار2>* — أسماء المصوتين مخفية، يسالي بعد 24 ساعة\n' +
-  '◦ *.استطلاع_سري 2h <السؤال> | ...* — مدة من اختيارك (30m / 2h / 3d)\n' +
-  '◦ *.استطلاع_مؤقت 30m <السؤال> | ...* — مؤقت والأسماء باينة (زيد «سري» باش تخفيها)\n' +
+  '◦ *.secretpoll <السؤال> | <اختيار1> | <اختيار2>* — أسماء المصوتين مخفية، يسالي بعد 24 ساعة\n' +
+  '◦ *.secretpoll 2h <السؤال> | ...* — مدة من اختيارك (30m / 2h / 3d)\n' +
+  '◦ *.secretpoll 30m <السؤال> | ...* — مؤقت والأسماء باينة (زيد «سري» باش تخفيها)\n' +
   'English: *.secretpoll* / *.timedpoll*\n' +
   '⚠️ الإخفاء والمدة كيبانو غير في نسخ واتساب اللي كتدعمهم.'
 
@@ -129,7 +129,7 @@ let handler = async (m, { conn, text, command }) => {
   }
 }
 
-handler.help = ['استطلاع_سري', 'secretpoll', 'استطلاع_مؤقت', 'timedpoll']
+handler.help = ["secretpoll", "timedpoll"]
 handler.tags = ['airich']
-handler.command = /^(secretpoll|timedpoll|استطلاع_سري|استطلاع_مؤقت)$/i
+handler.command = /^(secretpoll|timedpoll)$/i
 export default handler

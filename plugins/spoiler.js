@@ -108,7 +108,7 @@ let handler = async (m, { conn, text }) => {
 
 handler.help = ['spoiler']
 handler.tags = ['airich']
-handler.command = /^(spoiler|سبويلر)$/i
+handler.command = /^(spoiler)$/i
 
 export { sendSpoiler }
 export default handler

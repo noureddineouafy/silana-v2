@@ -182,7 +182,7 @@ let handler = async (m, { conn, args, usedPrefix, command }) => {
 
 handler.help = ['reel']
 handler.tags = ['editor']
-handler.command = /^(reel|ريلز)$/i
+handler.command = /^(reel)$/i
 handler.limit = false
 
 export default handler

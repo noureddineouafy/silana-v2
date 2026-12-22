@@ -1,4 +1,4 @@
-// .عد_تنازلي / .countdown — live countdown card (2026-12-08).
+// .countdown / .countdown — live countdown card (2026-12-08).
 // Same proven pattern as steps.js: plain text bubble via
 // conn.sendMessage, morphed in place with stock Baileys MESSAGE_EDIT
 // (sendMessage {text, edit: key}). Edit cadence keeps total edits
@@ -139,9 +139,9 @@ async function runCountdown(conn, chat, total, title, opts = {}) {
 }
 
 const USAGE = '⏳ *عد تنازلي حي*\n' +
-  '• *.عد_تنازلي 10* — عد من 10 ثواني\n' +
-  '• *.عد_تنازلي دقيقة بداية الماتش* — دقيقة مع عنوان\n' +
-  '• *.عد_تنازلي 5دقائق* ولا *.عد_تنازلي ساعة*\n' +
+  '• *.countdown 10* — عد من 10 ثواني\n' +
+  '• *.countdown دقيقة بداية الماتش* — دقيقة مع عنوان\n' +
+  '• *.countdown 5دقائق* ولا *.countdown ساعة*\n' +
   'المدة من 5 ثواني حتى ساعة. الرسالة كتتبدل وهي كتنقص 🎉'
 
 let handler = async (m, { conn, text }) => {
@@ -165,9 +165,9 @@ let handler = async (m, { conn, text }) => {
     inFlight.delete(m.chat)
   }
 }
-handler.help = ['عد_تنازلي', 'countdown']
+handler.help = ["countdown"]
 handler.tags = ['airich', 'owner']
 handler.owner = true
-handler.command = /^(عد_تنازلي|countdown)$/i
+handler.command = /^(countdown)$/i
 export { parseCountdown, editIntervalSec, formatRemaining, progressBar, countdownText, finalText, runCountdown }
 export default handler

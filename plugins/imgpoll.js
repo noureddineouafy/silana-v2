@@ -1,4 +1,4 @@
-// .استطلاع_صور / .imgpoll — native WhatsApp image poll (added
+// .imgpoll / .imgpoll — native WhatsApp image poll (added
 // 2026-12-09). Wire shape probe-verified on owner DM:
 //   parent  Message.pollCreationMessageV3 { name, options,
 //           selectableOptionsCount: 1, pollContentType: 2 (IMAGE),
@@ -13,9 +13,9 @@
 // Rendering of images inside the poll on the owner's phone is
 // still unproven — ack is not rendering proof.
 //
-//   .استطلاع_صور <السؤال>     start: then send 2-4 photos
-//   .استطلاع_صور go [opt1 | opt2 | ...]   send the poll
-//   .استطلاع_صور cancel       drop the collection
+//   .imgpoll <السؤال>     start: then send 2-4 photos
+//   .imgpoll go [opt1 | opt2 | ...]   send the poll
+//   .imgpoll cancel       drop the collection
 // Votes on bot image polls are decrypted (secret in
 // app/data/imgpoll-polls.json, quiz/pollresult pattern) and the
 // running tally is announced in the poll chat.
@@ -165,9 +165,9 @@ export async function sendImagePoll(conn, chat, { question, options, images }) {
 }
 
 const USAGE = '🖼️ *استطلاع بالصور — استطلاع واتساب الأصلي*\n' +
-  '◦ *.استطلاع_صور <السؤال>* — بدا التجميع، صيفط من 2 حتى 4 صور\n' +
-  '◦ *.استطلاع_صور go* — صيفط الاستطلاع (تقدر تسمي الاختيارات: *.استطلاع_صور go أحمر | أزرق*)\n' +
-  '◦ *.استطلاع_صور cancel* — إلغاء التجميع\n' +
+  '◦ *.imgpoll <السؤال>* — بدا التجميع، صيفط من 2 حتى 4 صور\n' +
+  '◦ *.imgpoll go* — صيفط الاستطلاع (تقدر تسمي الاختيارات: *.imgpoll go أحمر | أزرق*)\n' +
+  '◦ *.imgpoll cancel* — إلغاء التجميع\n' +
   'الأصوات غادي نعلن عليها هنا ملي يصوت شي واحد.'
 
 let handler = async (m, { conn, text }) => {
@@ -183,9 +183,9 @@ let handler = async (m, { conn, text }) => {
   }
 
   if (/^(go|done|send|صيفط|ساليت)(\s|$)/i.test(raw)) {
-    if (!s) return m.reply('⚠️ بدا التجميع أولاً بـ *.استطلاع_صور <السؤال>* و صيفط الصور.')
+    if (!s) return m.reply('⚠️ بدا التجميع أولاً بـ *.imgpoll <السؤال>* و صيفط الصور.')
     if (s.busy) return m.reply('⏳ الاستطلاع كيتصيفط دابا، صبر شوية.')
-    if (s.imgs.length < MIN_IMGS) return m.reply(`⚠️ خاصك على الأقل ${MIN_IMGS} صور (عندك ${s.imgs.length}). زيد صور و عاود *.استطلاع_صور go*`)
+    if (s.imgs.length < MIN_IMGS) return m.reply(`⚠️ خاصك على الأقل ${MIN_IMGS} صور (عندك ${s.imgs.length}). زيد صور و عاود *.imgpoll go*`)
     const rest = raw.replace(/^(go|done|send|صيفط|ساليت)\s*/i, '').trim()
     let options = rest ? rest.split('|').map((x) => x.trim()).filter(Boolean) : []
     if (options.length && options.length !== s.imgs.length) {
@@ -202,7 +202,7 @@ let handler = async (m, { conn, text }) => {
     } catch (e) {
       console.log('[imgpoll] send failed:', e && e.message)
       s.busy = false
-      return m.reply('❌ ما قدرتش نصيفط الاستطلاع (' + ((e && e.message) || 'خطأ') + ') — الصور باقيين عندي، عاود *.استطلاع_صور go* من بعد شوية.')
+      return m.reply('❌ ما قدرتش نصيفط الاستطلاع (' + ((e && e.message) || 'خطأ') + ') — الصور باقيين عندي، عاود *.imgpoll go* من بعد شوية.')
     }
   }
 
@@ -210,25 +210,25 @@ let handler = async (m, { conn, text }) => {
   if (!s) {
     const question = raw || (imageMessageOf(m) ? '' : null)
     if (question === null) return m.reply(USAGE)
-    if (!question) return m.reply('⚠️ خاصك تكتب السؤال: *.استطلاع_صور شنو عجبك؟* و من بعد صيفط الصور.')
+    if (!question) return m.reply('⚠️ خاصك تكتب السؤال: *.imgpoll شنو عجبك؟* و من بعد صيفط الصور.')
     s = { question: question.slice(0, 300), imgs: [], at: Date.now(), busy: false }
     sessions.set(keyOf(m), s)
     if (imageMessageOf(m)) {
       const buf = await downloadImage(m, conn)
       if (buf && buf.length <= MAX_BYTES) s.imgs.push(buf)
     }
-    return m.reply(`🖼️ *بدا تجميع الاستطلاع!*\nالسؤال: ${s.question}\nصيفط من ${MIN_IMGS} حتى ${MAX_IMGS} صور هنا (عندك دابا: ${s.imgs.length})، و ملي تسالي كتب *.استطلاع_صور go*\n(التجميع كيسالي بوحدو بعد 5 دقائق)`)
+    return m.reply(`🖼️ *بدا تجميع الاستطلاع!*\nالسؤال: ${s.question}\nصيفط من ${MIN_IMGS} حتى ${MAX_IMGS} صور هنا (عندك دابا: ${s.imgs.length})، و ملي تسالي كتب *.imgpoll go*\n(التجميع كيسالي بوحدو بعد 5 دقائق)`)
   }
   if (imageMessageOf(m) && s.imgs.length < MAX_IMGS) {
     const buf = await downloadImage(m, conn)
     if (buf && buf.length <= MAX_BYTES) { s.imgs.push(buf); s.at = Date.now() }
   }
-  return m.reply(`🖼️ عندك *${s.imgs.length}/${MAX_IMGS}* صور فالتجميع. زيد ولا كتب *.استطلاع_صور go*`)
+  return m.reply(`🖼️ عندك *${s.imgs.length}/${MAX_IMGS}* صور فالتجميع. زيد ولا كتب *.imgpoll go*`)
 }
 
-handler.help = ['استطلاع_صور', 'imgpoll']
+handler.help = ["imgpoll"]
 handler.tags = ['airich']
-handler.command = /^(imgpoll|imagepoll|استطلاع_صور|استطلاعصور)$/i
+handler.command = /^(imgpoll|imagepoll)$/i
 
 function normJid(jid) {
   if (!jid) return null

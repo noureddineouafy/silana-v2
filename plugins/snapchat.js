@@ -113,7 +113,7 @@ let handler = async (m, { conn, text, usedPrefix, command }) => {
 
 handler.help = ['snapchat']
 handler.tags = ['downloader']
-handler.command = /^(snap|snapdl|snapchat|سناب|سنابشات)$/i
+handler.command = /^(snap|snapdl|snapchat)$/i
 handler.limit = false
 
 export default handler

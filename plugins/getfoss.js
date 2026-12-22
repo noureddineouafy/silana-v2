@@ -1,4 +1,4 @@
-// .تطبيقات_حرة/.getfoss — GetFoss (getfoss.space) open-source Android apps:
+// .getfoss/.getfoss — GetFoss (getfoss.space) open-source Android apps:
 // search the catalog, then download the APK straight from GitHub releases.
 // Owner order 2026-12-16. No API on the site: search + app pages are
 // server-rendered HTML, scraped live (verified from bot network 2026-12-16).
@@ -127,15 +127,15 @@ let handler = async (m, { conn, text }) => {
   const key = m.chat + '|' + m.sender
   if (!arg) {
     return m.reply('📱 *تطبيقات حرة مفتوحة المصدر* من GetFoss\n' +
-      'ابحث: *.تطبيقات_حرة newpipe*\nثم حمّل برقم النتيجة: *.تطبيقات_حرة 1*\n' +
-      'أو مباشرة: *.تطبيقات_حرة TeamNewPipe/NewPipe*')
+      'ابحث: *.getfoss newpipe*\nثم حمّل برقم النتيجة: *.getfoss 1*\n' +
+      'أو مباشرة: *.getfoss TeamNewPipe/NewPipe*')
   }
   try {
     // Pick by number from last search
     const pick = arg.match(/^(?:تحميل\s*)?(\d{1,2})$/)
     if (pick) {
       const s = sessions.get(key)
-      if (!s || Date.now() - s.at > 15 * 60 * 1000) return m.reply('⚠️ لا توجد نتائج بحث حديثة. ابحث أولًا: *.تطبيقات_حرة <اسم التطبيق>*')
+      if (!s || Date.now() - s.at > 15 * 60 * 1000) return m.reply('⚠️ لا توجد نتائج بحث حديثة. ابحث أولًا: *.getfoss <اسم التطبيق>*')
       const app = s.results[Number(pick[1]) - 1]
       if (!app) return m.reply('⚠️ الرقم خارج النتائج (1-' + s.results.length + ').')
       return downloadAndSend(m, conn, app)
@@ -171,14 +171,14 @@ let handler = async (m, { conn, text }) => {
         (a.apks[0] ? ' — APK ' + fmtSize(a.apks[0].size) : ' — بلا APK') +
         '\n   ' + a.owner + '/' + a.repo + (a.desc ? '\n   ' + a.desc.slice(0, 100) : '')
     })
-    msg += '\n\n⬇️ للتحميل هنا في المجموعة: *.تطبيقات_حرة <الرقم>*'
+    msg += '\n\n⬇️ للتحميل هنا في المجموعة: *.getfoss <الرقم>*'
     return m.reply(msg)
   } catch (e) {
     console.log('[getfoss] failed', e && e.message)
     return m.reply('⚠️ تعذّر الوصول إلى GetFoss الآن رغم إعادة المحاولة عدة مرات، بسبب انقطاع مؤقت في الاتصال. حاول بعد قليل.')
   }
 }
-handler.help = ['تطبيقات_حرة', 'getfoss']
+handler.help = ["getfoss"]
 handler.tags = ['airich']
-handler.command = /^(getfoss|تطبيقات_حرة)$/i
+handler.command = /^(getfoss)$/i
 export default handler

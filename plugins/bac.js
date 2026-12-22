@@ -108,7 +108,7 @@ let handler = async (m, { conn, text, usedPrefix, command }) => {
 
 handler.help = ['bac']
 handler.tags = ['morocco']
-handler.command = /^(bac|باك|باكالوريا|jihawi|جهوي)$/i
+handler.command = /^(bac|jihawi)$/i
 handler.limit = false
 
 export default handler

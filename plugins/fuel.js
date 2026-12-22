@@ -1,4 +1,4 @@
-// .fuel / .محروقات — Moroccan fuel prices (added 2026-12-02, owner pick #12).
+// .fuel / .fuel — Moroccan fuel prices (added 2026-12-02, owner pick #12).
 // Source: 3rabmirror.com/fuel-prices-morocco/ — a tracker page that republishes
 // Le360's Casablanca station rounds per company after every price revision.
 // Morocco has NO single official price (liberalized), so the reply says so.
@@ -60,6 +60,6 @@ let handler = async (m, { conn }) => {
 
 handler.help = ['fuel']
 handler.tags = ['info']
-handler.command = /^(fuel|carburant|محروقات|المحروقات)$/i
+handler.command = /^(fuel|carburant)$/i
 
 export default handler

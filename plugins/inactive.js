@@ -1,4 +1,4 @@
-// .inactive / .غائبون — inactive group members (added 2026-12-02, owner pick #19).
+// .inactive / .inactive — inactive group members (added 2026-12-02, owner pick #19).
 // A before-hook records each member's last message time per group (db
 // chats[jid].seen, throttled to one write per member per 30 min). The command
 // (admin/owner) lists members with no activity for N days (default 14), or
@@ -59,7 +59,7 @@ let handler = async (m, { conn, args, isAdmin, isOwner }) => {
 
 handler.help = ['inactive']
 handler.tags = ['group']
-handler.command = /^(inactive|غائبون|absents)$/i
+handler.command = /^(inactive|absents)$/i
 
 handler.before = async (m) => {
 	try {

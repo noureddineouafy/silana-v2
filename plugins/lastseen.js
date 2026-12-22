@@ -1,4 +1,4 @@
-// .آخر_ظهور / .lastseen — fake presence / last-seen control (owner-only).
+// .lastseen / .lastseen — fake presence / last-seen control (owner-only).
 //
 // Evidence (rc14 Baileys, verified in node_modules 2026-12-08):
 //   WAPresence = 'unavailable'|'available'|'composing'|'recording'|'paused'
@@ -48,12 +48,12 @@ export async function fakeChatState(conn, chat, type, ms = FAKE_MS) {
 
 const USAGE =
   '👁️ *آخر ظهور / الحضور*\n' +
-  '• `.آخر_ظهور متصل` — البوت يبان متصل دابا 🟢\n' +
-  '• `.آخر_ظهور مخفي` — يختفي: آخر ظهور كيتجمد، والخصوصية كتولي "لا أحد"\n' +
-  '• `.آخر_ظهور يبان` — رجع آخر ظهور يبان للكل\n' +
-  '• `.آخر_ظهور يكتب` — يبان "يكتب..." في هاد المحادثة 30 ثانية ✍️\n' +
-  '• `.آخر_ظهور يسجل` — يبان "يسجل صوت..." 30 ثانية 🎙️\n' +
-  '• `.آخر_ظهور حالة` — الإعدادات الحالية\n' +
+  '• `.lastseen متصل` — البوت يبان متصل دابا 🟢\n' +
+  '• `.lastseen مخفي` — يختفي: آخر ظهور كيتجمد، والخصوصية كتولي "لا أحد"\n' +
+  '• `.lastseen يبان` — رجع آخر ظهور يبان للكل\n' +
+  '• `.lastseen يكتب` — يبان "يكتب..." في هاد المحادثة 30 ثانية ✍️\n' +
+  '• `.lastseen يسجل` — يبان "يسجل صوت..." 30 ثانية 🎙️\n' +
+  '• `.lastseen حالة` — الإعدادات الحالية\n' +
   '⚠️ بصراحة: ما يمكنش تزوير وقت محدد بحال "قبل ساعة" — واتساب كيحسب آخر ظهور من الحضور الحقيقي. اللي كنتحكمو فيه هو متصل/مخفي/يكتب/يسجل.'
 
 let handler = async (m, { conn, text }) => {
@@ -70,7 +70,7 @@ let handler = async (m, { conn, text }) => {
         await race(conn.updateLastSeenPrivacy('none'), TIMEOUT_MS, 'privacy')
       }
       await setPresence(conn, 'unavailable')
-      return m.reply('🫥 البوت *مخفي*: آخر ظهور ما كيبان لحتى واحد، والحضور مطفي.\nرجعو بـ `.آخر_ظهور متصل` و`.آخر_ظهور يبان`.')
+      return m.reply('🫥 البوت *مخفي*: آخر ظهور ما كيبان لحتى واحد، والحضور مطفي.\nرجعو بـ `.lastseen متصل` و`.lastseen يبان`.')
     }
     if (/^(يبان|show|all)$/i.test(arg)) {
       if (typeof conn.updateLastSeenPrivacy !== 'function') throw new Error('updateLastSeenPrivacy غير متوفرة')
@@ -103,8 +103,8 @@ let handler = async (m, { conn, text }) => {
   }
 }
 
-handler.help = ['آخر_ظهور', 'lastseen']
+handler.help = ["lastseen"]
 handler.tags = ['airich', 'owner']
-handler.command = /^(آخر_ظهور|lastseen)$/i
+handler.command = /^(lastseen)$/i
 handler.owner = true
 export default handler

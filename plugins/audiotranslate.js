@@ -16,12 +16,13 @@ import { spawn, execFile } from 'child_process'
 import { createRequire } from 'module'
 import { mkdirSync, writeFileSync, unlinkSync, readdirSync, promises as fsp } from 'fs'
 import path from 'path'
+import { secret } from '../lib/secrets.js' // secrets.json loader
 
 process.env.TMPDIR = path.join(process.cwd(), 'tmp')
 const require = createRequire(import.meta.url)
 
-const GKEY = 'AIzaSyBOti4mM-6x9WDnZIjIeyEU21OpBXqWBgw'
-const PA_KEY = 'AIzaSyATBXajvzQLTDHEQbcpq0Ihe0vWDHmO520'
+const GKEY = secret('chromiumSpeechKey')
+const PA_KEY = secret('translatePaKey')
 const MAX_SECONDS = 300
 const MAX_SIZE = 25 * 1024 * 1024
 const DUB_MAX_CHARS = 3000
@@ -418,7 +419,7 @@ let handler = async (m, { conn, text, usedPrefix, command, isOwner }) => {
 
 handler.help = ['audiotranslate']
 handler.tags = [ 'ai']
-handler.command = /^(audiotranslate|atranslate|ترجمة|ترجم)$/i
+handler.command = /^(audiotranslate|atranslate)$/i
 handler.limit = false
 
 export default handler

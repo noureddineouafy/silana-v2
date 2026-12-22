@@ -538,7 +538,7 @@ let handler = async (m, { conn, text, args, usedPrefix, command, isOwner }) => {
 
 handler.help = ['doroos']
 handler.tags = ['search', 'tools']
-handler.command = /^(doroos|دروس|فروض|دراسة|doroosdl|doroosgo)$/i
+handler.command = /^(doroos|doroosdl|doroosgo)$/i
 handler.limit = false
 
 export default handler

@@ -122,7 +122,7 @@ let handler = async (m, { conn, text, usedPrefix, command, isOwner }) => {
 
 handler.help = ['slowed', 'slowed video']
 handler.tags = ['tools']
-handler.command = /^(slowed|بطيء)$/i
+handler.command = /^(slowed)$/i
 handler.limit = false
 
 export default handler

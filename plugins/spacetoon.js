@@ -165,7 +165,7 @@ let handler = async (m, { conn, text, usedPrefix, command }) => {
 
 handler.help = ['spacetoon']
 handler.tags = ['morocco']
-handler.command = /^(spacetoon|سبيستون|كرتون)$/i
+handler.command = /^(spacetoon)$/i
 
 export default handler
    

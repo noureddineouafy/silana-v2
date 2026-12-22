@@ -182,5 +182,5 @@ handler.before = async (m, { conn } = {}) => {
 }
 handler.help = ['pollresult']
 handler.tags = ['airich']
-handler.command = /^(pollresult|نتيجة_التصويت)$/i
+handler.command = /^(pollresult)$/i
 export default handler

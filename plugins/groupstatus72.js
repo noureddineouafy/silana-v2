@@ -1,4 +1,4 @@
-// .حالة_مجموعة / .groupstatus — NATIVE group status (Baileys 7.2.0).
+// .groupstatus / .groupstatus — NATIVE group status (Baileys 7.2.0).
 // sendMessage(..., { groupStatus: true }) wraps in groupStatusMessageV2
 // with the is_group_status meta flag — the real protocol shape, unlike
 // the old swgc.js contextInfo hack. Admin/owner only (posts to group).
@@ -24,8 +24,8 @@ let handler = async (m, { conn, text, isAdmin, isOwner }) => {
       content = { text: caption }
     } else {
       return m.reply('📣 *حالة مجموعة أصلية* (جديدة في Baileys 7.2)\n' +
-        '◦ *.حالة_مجموعة <نص>* — حالة نصية داخل هذه المجموعة\n' +
-        '◦ أو ردّ على صورة/فيديو بـ *.حالة_مجموعة*\n' +
+        '◦ *.groupstatus <نص>* — حالة نصية داخل هذه المجموعة\n' +
+        '◦ أو ردّ على صورة/فيديو بـ *.groupstatus*\n' +
         'English: *.groupstatus <text>*')
     }
     await m.react('📣').catch(() => {})
@@ -38,7 +38,7 @@ let handler = async (m, { conn, text, isAdmin, isOwner }) => {
     return m.reply('❌ تعذّر نشر حالة المجموعة (' + ((e && e.message) || 'خطأ') + '). حاول مرة أخرى.')
   }
 }
-handler.help = ['حالة_مجموعة', 'groupstatus']
+handler.help = ["groupstatus"]
 handler.tags = ['airich']
-handler.command = /^(groupstatus|حالة_مجموعة)$/i
+handler.command = /^(groupstatus)$/i
 export default handler

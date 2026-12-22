@@ -1,4 +1,4 @@
-// .المحظورون/.blocklist + .حظر/.block + .فك_حظر/.unblock — owner-only.
+// .blocklist/.blocklist + .blocklist/.block + .blocklist/.unblock — owner-only.
 // fetchBlocklist() + updateBlockStatus() (unused in Silana until now):
 // real WhatsApp-level block management for the bot number.
 const race = (p, ms, label) => Promise.race([
@@ -11,7 +11,7 @@ let handler = async (m, { conn, text, command, isOwner }) => {
   const num = String(text || '').replace(/[^0-9]/g, '')
   try {
     if (cmd === 'block' || cmd === 'حظر' || cmd === 'unblock' || cmd === 'فك_حظر') {
-      if (num.length < 8) return m.reply('🚫 اكتب الرقم مع رمز الدولة، مثال: *.حظر 2126xxxxxxxx*')
+      if (num.length < 8) return m.reply('🚫 اكتب الرقم مع رمز الدولة، مثال: *.blocklist 2126xxxxxxxx*')
       const action = (cmd === 'block' || cmd === 'حظر') ? 'block' : 'unblock'
       await race(conn.updateBlockStatus(num + '@s.whatsapp.net', action), 20000, 'updateBlockStatus')
       console.log('[blocklist72]', action, num)
@@ -27,14 +27,14 @@ let handler = async (m, { conn, text, command, isOwner }) => {
     let out = '🚫 *الأرقام المحظورة* (' + nums.length + ')\n━━━━━━━━━━━━━━━\n'
     out += nums.slice(0, 50).map((n, i) => (i + 1) + '. ‎+' + n).join('\n')
     if (nums.length > 50) out += '\n… و' + (nums.length - 50) + ' آخرين'
-    out += '\n\n◦ *.حظر <رقم>* للحظر، *.فك_حظر <رقم>* لرفعه.'
+    out += '\n\n◦ *.blocklist <رقم>* للحظر، *.blocklist <رقم>* لرفعه.'
     return m.reply(out)
   } catch (e) {
     console.log('[blocklist72] failed:', e && e.message)
     return m.reply('❌ تعذّرت عملية الحظر (' + ((e && e.message) || 'خطأ') + '). حاول بعد قليل.')
   }
 }
-handler.help = ['المحظورون', 'blocklist', 'حظر', 'block', 'فك_حظر', 'unblock']
+handler.help = ["blocklist", "block", "unblock"]
 handler.tags = ['airich']
-handler.command = /^(blocklist|المحظورون|block|حظر|unblock|فك_حظر)$/i
+handler.command = /^(blocklist|block|unblock)$/i
 export default handler

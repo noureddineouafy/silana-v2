@@ -1,4 +1,4 @@
-// .بوتات_ميتا / .metabots — Meta AI bot list + public bot profiles.
+// .metabots / .metabots — Meta AI bot list + public bot profiles.
 // USyncBotProfileProtocol threw for every bot until Baileys 7.2.1;
 // getBotListV2() gives jid+personaId, then the USync bot-profile query
 // reads name/description/commands/prompts. Read-only.
@@ -28,7 +28,7 @@ let handler = async (m, { conn, text }) => {
       list.slice(0, 20).forEach((b, i) => {
         out += (i + 1) + '. ‎+' + String(b.jid || '').split('@')[0] + '\n'
       })
-      out += '\n◦ *.بوتات_ميتا <رقم>* لعرض ملف البوت العام (الاسم، الوصف، الأوامر)\n' +
+      out += '\n◦ *.metabots <رقم>* لعرض ملف البوت العام (الاسم، الوصف، الأوامر)\n' +
         'English: *.metabots <number>*'
       return m.reply(out)
     }
@@ -55,7 +55,7 @@ let handler = async (m, { conn, text }) => {
     return m.reply('❌ تعذّر جلب بوتات ميتا (' + ((e && e.message) || 'خطأ') + '). حاول بعد قليل.')
   }
 }
-handler.help = ['بوتات_ميتا', 'metabots']
+handler.help = ["metabots"]
 handler.tags = ['airich']
-handler.command = /^(metabots|بوتات_ميتا)$/i
+handler.command = /^(metabots)$/i
 export default handler

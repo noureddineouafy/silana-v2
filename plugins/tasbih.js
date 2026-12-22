@@ -132,7 +132,7 @@ let handler = async (m, { conn, isAdmin }) => {
 
 handler.help = ['tasbih']
 handler.tags = ['islamic']
-handler.command = ['tasbih', 'سبحة', 'تسبيح', 'سبح']
+handler.command = ["tasbih"]
 handler.group = false
 handler.limit = false
 

@@ -158,7 +158,7 @@ let handler = async (m, { conn, args, usedPrefix, command }) => {
 
 handler.help = ['voicefx']
 handler.tags = [ 'tools']
-handler.command = /^(voicefx|vfx|مؤثر)$/i
+handler.command = /^(voicefx|vfx)$/i
 handler.limit = false
 
 export default handler

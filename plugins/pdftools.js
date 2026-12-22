@@ -254,6 +254,6 @@ handler.before = async function (m, ctx) {
 
 handler.help = ['pdf']
 handler.tags = ['tools']
-handler.command = /^(pdf|pdftools|بي_دي_اف)$/i
+handler.command = /^(pdf|pdftools)$/i
 
 export default handler

@@ -1,4 +1,4 @@
-// .rules / .قوانين — group rules (added 2026-12-02, owner pick #16).
+// .rules / .rules — group rules (added 2026-12-02, owner pick #16).
 // .rules            -> show the group's rules
 // .rules set <text> -> (admin/owner) save the rules
 // .rules clear      -> (admin/owner) remove them
@@ -39,7 +39,7 @@ let handler = async (m, { conn, text, isAdmin, isOwner }) => {
 
 handler.help = ['rules']
 handler.tags = ['group']
-handler.command = /^(rules|قوانين)$/i
+handler.command = /^(rules)$/i
 
 // ---- auto-send rules to newcomers ----
 const G = globalThis

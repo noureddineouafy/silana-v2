@@ -588,7 +588,7 @@ const handler = async (m, { conn, usedPrefix: _p, command, isOwner, args }) => {
 			}
 		}
 
-		// 🔍 Search — `.menu <word>` / `.قائمة <كلمة>`, `.menu search <word>`,
+		// 🔍 Search — `.menu <word>` / `.menu <كلمة>`, `.menu search <word>`,
 		// or the Search row. Matches command names + help + description +
 		// tags (Arabic-normalized, case-insensitive); multi-word = AND.
 		const displayArgs = ((args || []).join(' ') || '').trim()
@@ -983,9 +983,9 @@ handler.before = async function (m, { conn }) {
 	} catch { return false }
 }
 
-handler.help = ['menu', 'قائمة']
+handler.help = ["menu"]
 handler.tags = ['main']
-handler.command = /^(menu|help|قائمة|القائمة|\?)$/i
+handler.command = /^(menu|help|\?)$/i
 
 export default handler
 

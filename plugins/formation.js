@@ -1,9 +1,9 @@
-// .تشكيلة / .formation — football lineup graphic (2026-12-06, user
-// pick #8): .تشكيلة [team] <formation> then the 11 names in order
+// .formation / .formation — football lineup graphic (2026-12-06, user
+// pick #8): .formation [team] <formation> then the 11 names in order
 // (goalkeeper first, then defence -> attack), separated by commas or
 // new lines. Renders a portrait pitch with the players placed by the
 // formation. Text is rendered through sharp/Pango (child process with
-// its own FONTCONFIG_FILE — the drawtext lesson from .خطي) using
+// its own FONTCONFIG_FILE — the drawtext lesson from .khati) using
 // Amiri Bold, which covers Arabic AND Latin names.
 import { execFile } from 'child_process'
 import { promisify } from 'util'
@@ -49,7 +49,7 @@ function escXml(s) {
   return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
-// Parse ".تشكيلة [team] 4-3-3 name1, name2, ..." -> {team, formation, rows, names}
+// Parse ".formation [team] 4-3-3 name1, name2, ..." -> {team, formation, rows, names}
 export function parseLineup(raw) {
   const text = String(raw || '').trim()
   if (!text) return null
@@ -148,7 +148,7 @@ export async function renderFormation(team, formation, names) {
 }
 
 const inflight = new Set()
-const USAGE = '⚽ هاكيفاش: *.تشكيلة المغرب 4-3-3* و من بعد الأسامي بالترتيب (الحارس أولاً) مفصولين بفواصل ولا سطور.\nمثال:\n.تشكيلة المغرب 4-3-3\nبونو\nحكيمي، أكرد، سايس، مزراوي\nأمرابط، أوناحي، خنوس\nزياش، النصيري، دياز'
+const USAGE = '⚽ هاكيفاش: *.formation المغرب 4-3-3* و من بعد الأسامي بالترتيب (الحارس أولاً) مفصولين بفواصل ولا سطور.\nمثال:\n.formation المغرب 4-3-3\nبونو\nحكيمي، أكرد، سايس، مزراوي\nأمرابط، أوناحي، خنوس\nزياش، النصيري، دياز'
 
 let handler = async function (m, ctx) {
   const conn = ctx.conn
@@ -180,8 +180,8 @@ let handler = async function (m, ctx) {
   }
 }
 
-handler.help = ['تشكيلة', 'formation']
+handler.help = ["formation"]
 handler.tags = ['fun', 'sport']
-handler.command = /^(formation|تشكيلة|تشكيله)$/i
+handler.command = /^(formation)$/i
 
 export default handler

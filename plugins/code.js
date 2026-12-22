@@ -102,6 +102,6 @@ let handler = async (m, { text }) => {
 
 handler.help = ['code']
 handler.tags = ['education']
-handler.command = /^(code|كود|permis)$/i
+handler.command = /^(code|permis)$/i
 
 export default handler

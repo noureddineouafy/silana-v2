@@ -1,4 +1,4 @@
-// .quiet / .هدوء — quiet hours (added 2026-12-02, owner pick #18).
+// .quiet / .quiet — quiet hours (added 2026-12-02, owner pick #18).
 // .quiet on [23:00 07:00]  (admin/owner) enable: the bot switches the group
 // .quiet off               to announcement-only during the window, and back
 // .quiet                   to open outside it. Checked every minute by a
@@ -61,7 +61,7 @@ let handler = async (m, { conn, text, args, isAdmin, isOwner, isBotAdmin }) => {
 
 handler.help = ['quiet']
 handler.tags = ['group']
-handler.command = /^(quiet|هدوء)$/i
+handler.command = /^(quiet)$/i
 
 // ---- scheduler ----
 const G = globalThis

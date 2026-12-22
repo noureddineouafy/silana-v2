@@ -68,5 +68,5 @@ let handler = async (m, { conn, text, usedPrefix }) => {
 }
 handler.help = ['mahroukat']
 handler.tags = ['morocco']
-handler.command = ['mahroukat', 'محروقات']
+handler.command = ["mahroukat"]
 export default handler

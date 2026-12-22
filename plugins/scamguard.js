@@ -1,4 +1,4 @@
-// plugins/scamguard.js — .حارس_النصب / .scamguard (2026-12-08)
+// plugins/scamguard.js — .scamguard / .scamguard (2026-12-08)
 // WhatsApp Scam Alert launched 2026-12-08 (warns/pauses suspicious
 // unknown-sender chats). This is the bot-side equivalent: a passive
 // guard (handler.before, same pattern as antibad.js) scanning group+DM
@@ -7,7 +7,7 @@
 // NO auto-delete, NO kick (false positives must not harm members).
 // Scoring: strong signal = 2, medium category = 1; warn at >= 2, so a
 // single weak phrase never triggers. Owner + bot exempt. Per
-// chat+sender cooldown 10 min. Toggle per chat: .حارس_النصب تشغيل/إيقاف
+// chat+sender cooldown 10 min. Toggle per chat: .scamguard تشغيل/إيقاف
 // (owner or group admin). Default ON (warning-only, harmless).
 
 const COOLDOWN_MS = 10 * 60 * 1000
@@ -61,8 +61,8 @@ function healChat(jid) {
 
 const USAGE = '🛡️ *حارس النصب*\n' +
   'كيحذر تلقائياً ملي شي رسالة فيها علامات النصب (جوائز وهمية، طلب كود، روابط مزورة...). تحذير فقط، بلا حذف ولا طرد.\n' +
-  '• `.حارس_النصب تشغيل` / `.حارس_النصب إيقاف` — تشغيل/إيقاف في هاد المحادثة (المالك ولا مشرف الغروب)\n' +
-  '• `.حارس_النصب` — الحالة'
+  '• `.scamguard تشغيل` / `.scamguard إيقاف` — تشغيل/إيقاف في هاد المحادثة (المالك ولا مشرف الغروب)\n' +
+  '• `.scamguard` — الحالة'
 
 let handler = async (m, { conn, text, isOwner, isAdmin }) => {
   const arg = String(text || '').trim()
@@ -110,8 +110,8 @@ handler.before = async (m, { conn, isOwner }) => {
   }
 }
 
-handler.help = ['حارس_النصب', 'scamguard']
+handler.help = ["scamguard"]
 handler.tags = ['airich']
-handler.command = /^(حارس_النصب|scamguard)$/i
+handler.command = /^(scamguard)$/i
 
 export default handler

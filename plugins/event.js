@@ -1,4 +1,4 @@
-// .event / .حدث — native WhatsApp event card with RSVP (added 2026-12-07).
+// .event / .event — native WhatsApp event card with RSVP (added 2026-12-07).
 //
 //   .event <العنوان> | <التاريخ والوقت> [| <المكان>] [| <الوصف>]
 //   .event ماتش كورة | غدا 18:00 | ملعب الحي
@@ -343,7 +343,7 @@ handler.before = async (m) => {
 
 handler.help = ['event']
 handler.tags = ['airich']
-handler.command = /^(event|حدث)$/i
+handler.command = /^(event)$/i
 
 // ---------- RSVP read-back ----------
 const RSVP_LABEL = {

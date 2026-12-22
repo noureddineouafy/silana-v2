@@ -1,4 +1,4 @@
-// .مجتمعاتي / .communities — list WhatsApp Communities the bot joined.
+// .communities / .communities — list WhatsApp Communities the bot joined.
 // communityFetchAllParticipating() always returned {} and
 // communityMetadata() threw until Baileys 7.2.1 (server answers with
 // <group> nodes). Read-only.
@@ -28,7 +28,7 @@ let handler = async (m, { conn }) => {
     return m.reply('❌ تعذّر جلب المجتمعات (' + ((e && e.message) || 'خطأ') + '). حاول بعد قليل.')
   }
 }
-handler.help = ['مجتمعاتي', 'communities']
+handler.help = ["communities"]
 handler.tags = ['airich']
-handler.command = /^(communities|مجتمعاتي)$/i
+handler.command = /^(communities)$/i
 export default handler

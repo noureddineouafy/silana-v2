@@ -302,7 +302,7 @@ handler.before = async (m, { conn }) => { lastConn = conn; return false }
 
 handler.help = ['weather']
 handler.tags = ['tools']
-handler.command = /^(weather|طقس|wather)$/i
+handler.command = /^(weather|wather)$/i
 handler.limit = false
 
 export default handler

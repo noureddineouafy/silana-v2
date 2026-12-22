@@ -18,13 +18,14 @@ import { promisify } from 'util'
 import fs from 'fs'
 import path from 'path'
 import { createRequire } from 'module'
+import { secret } from '../lib/secrets.js' // secrets.json loader
 
 const run = promisify(execFile)
 const require = createRequire(import.meta.url)
 
 process.env.TMPDIR = path.join(process.cwd(), 'tmp')
 
-const GKEY = 'AIzaSyBOti4mM-6x9WDnZIjIeyEU21OpBXqWBgw'
+const GKEY = secret('chromiumSpeechKey')
 
 const MAX_DUR = 120
 const MAX_SIZE = 50 * 1024 * 1024
@@ -319,7 +320,7 @@ let handler = async (m, { conn, args, usedPrefix, command }) => {
 
 handler.help = ['dub']
 handler.tags = ['editor']
-handler.command = /^(dub|دبلجة)$/i
+handler.command = /^(dub)$/i
 handler.limit = false
 
 export default handler

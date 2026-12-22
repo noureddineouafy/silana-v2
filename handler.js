@@ -427,7 +427,7 @@ group: 'Group Chat - This command can only be used in groups\nهذا الأمر 
 private: 'Private Chat - This command can only be used in private chat\nهذا الأمر يعمل في المحادثة الخاصة فقط',
 admin: 'Only Admin - This command is for group admins only\nهذا الأمر مخصص للمشرفين فقط',
 botAdmin: 'Only Bot Admin - This command requires the bot to be an admin\nهذا الأمر يتطلب أن يكون البوت مشرفاً',
-unreg: 'Hello! 👋 You need to register in the bot database first before using this feature\nWrite .daftar Name.age to register\n\nمرحباً! 👋 يجب عليك التسجيل في قاعدة بيانات البوت أولاً قبل استخدام هذه الميزة\nاكتب .daftar الاسم.العمر للتسجيل',
+unreg: 'Hello! 👋 You need to register in the bot database first before using this feature\nWrite .daftar Name.age to register\n\nمرحباً! 👋 يجب عليك التسجيل في قاعدة بيانات البوت أولاً قبل استخدام هذه الميزة\nاكتب .daftar Name.age للتسجيل',
 restrict: 'Restrict - This feature has not been activated in this chat\nهذه الميزة غير مفعّلة في هذه المحادثة',
 	}[type];
 	if (msg) return conn.reply(m.chat, msg, m);

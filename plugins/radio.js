@@ -79,6 +79,6 @@ let handler = async (m, { conn, text, usedPrefix }) => {
 }
 handler.help = ['radio']
 handler.tags = ['morocco']
-handler.command = ['radio', 'راديو']
+handler.command = ["radio"]
 export default handler
           

@@ -19,7 +19,7 @@ A feature-rich WhatsApp bot built on the official [Baileys](https://github.com/W
 with **260+ plugins**, Arabic & English commands, and an interactive button menu.
 
 ![Node.js](https://img.shields.io/badge/Node.js-22-green?logo=node.js&logoColor=white)
-![Baileys](https://img.shields.io/badge/Baileys-7.2.4-blue)
+![Baileys](https://img.shields.io/badge/Baileys-7.3.0-blue)
 ![Plugins](https://img.shields.io/badge/Plugins-260%2B-purple)
 ![License](https://img.shields.io/badge/License-ISC-lightgrey)
 

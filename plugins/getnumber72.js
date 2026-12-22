@@ -1,4 +1,4 @@
-// .رقم_مستخدم / .getnumber — resolve a WhatsApp username / mention /
+// .getnumber / .getnumber — resolve a WhatsApp username / mention /
 // quoted sender / LID to the real phone number when WhatsApp exposes it.
 // Username path: USync contact protocol with username (Baileys 7.2.1
 // USyncUser.withUsername) -> result id is typically the LID -> then
@@ -49,7 +49,7 @@ let handler = async (m, { conn, text }) => {
       }
     }
     if (!arg) {
-      return m.reply('🔍 *استخراج رقم مستخدم واتساب*\n━━━━━━━━━━━━━━━\n• *.رقم_مستخدم اسم_المستخدم* — بحث باسم مستخدم واتساب\n• ردّ على رسالة العضو بـ *.رقم_مستخدم*\n• أو منشن العضو: *.رقم_مستخدم @العضو*\n• أو ألصق معرّف LID كاملًا\nEnglish: *.getnumber <username>*')
+      return m.reply('🔍 *استخراج رقم مستخدم واتساب*\n━━━━━━━━━━━━━━━\n• *.getnumber اسم_المستخدم* — بحث باسم مستخدم واتساب\n• ردّ على رسالة العضو بـ *.getnumber*\n• أو منشن العضو: *.getnumber @العضو*\n• أو ألصق معرّف LID كاملًا\nEnglish: *.getnumber <username>*')
     }
     // 2) raw LID
     if (/@lid$/i.test(arg) || /^[0-9]{14,}$/.test(arg.replace(/[^0-9]/g, '')) && arg.includes('@')) {
@@ -61,7 +61,7 @@ let handler = async (m, { conn, text }) => {
     // 3) username
     const username = arg.replace(/^@/, '').toLowerCase()
     if (!/^[a-z0-9._]{3,30}$/.test(username)) {
-      return m.reply('❌ اسم المستخدم غير صالح. اكتبه كما هو في واتساب، مثال:\n*.رقم_مستخدم noureddine_ouafy*')
+      return m.reply('❌ اسم المستخدم غير صالح. اكتبه كما هو في واتساب، مثال:\n*.getnumber noureddine_ouafy*')
     }
     const entry = await byUsername(conn, username)
     if (!entry || entry.contact === false) {
@@ -74,15 +74,15 @@ let handler = async (m, { conn, text }) => {
     if (id && String(id).endsWith('@lid')) {
       const pn = await pnForLid(conn, id)
       if (pn) return m.reply('✅ *@' + username + '*\n📱 رقم الهاتف: *+' + pn + '*\n🎭 LID: ' + id)
-      return m.reply('✅ وجدت *@' + username + '* لكن واتساب يحجب رقمه حمايةً للخصوصية.\n🎭 LID: ' + id + '\nالرقم يظهر فقط إن تفاعل مع البوت في مجموعة مشتركة، عندها ردّ على رسالته بـ *.رقم_مستخدم*')
+      return m.reply('✅ وجدت *@' + username + '* لكن واتساب يحجب رقمه حمايةً للخصوصية.\n🎭 LID: ' + id + '\nالرقم يظهر فقط إن تفاعل مع البوت في مجموعة مشتركة، عندها ردّ على رسالته بـ *.getnumber*')
     }
     return m.reply('✅ *@' + username + '* موجود في واتساب، لكن واتساب لم يسلّم رقمه ولا معرّفه لهذا البوت (حماية خصوصية أسماء المستخدمين).')
   } catch (e) {
     console.log('[getnumber72] failed:', e && e.message)
-    return m.reply('❌ تعذّر الاستخراج (' + ((e && e.message) || 'خطأ') + '). حاول بعد قليل، أو ردّ على رسالة العضو بـ *.رقم_مستخدم*')
+    return m.reply('❌ تعذّر الاستخراج (' + ((e && e.message) || 'خطأ') + '). حاول بعد قليل، أو ردّ على رسالة العضو بـ *.getnumber*')
   }
 }
-handler.help = ['رقم_مستخدم', 'getnumber']
+handler.help = ["getnumber"]
 handler.tags = ['airich']
-handler.command = /^(getnumber|رقم_مستخدم)$/i
+handler.command = /^(getnumber)$/i
 export default handler

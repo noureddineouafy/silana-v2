@@ -1,4 +1,4 @@
-// .تحقق_رقم / .checknumber <رقم> — is this number on WhatsApp?
+// .checknumber / .checknumber <رقم> — is this number on WhatsApp?
 // onWhatsApp() + fetchStatus() (USync status/about) — both unused in
 // Silana until now. Read-only; answers existence + about text + LID.
 const race = (p, ms, label) => Promise.race([
@@ -7,7 +7,7 @@ const race = (p, ms, label) => Promise.race([
 
 let handler = async (m, { conn, text }) => {
   const num = String(text || '').replace(/[^0-9]/g, '')
-  if (num.length < 8) return m.reply('🔍 اكتب الرقم مع رمز الدولة، مثال:\n*.تحقق_رقم 2126xxxxxxxx*\nEnglish: *.checknumber <number>*')
+  if (num.length < 8) return m.reply('🔍 اكتب الرقم مع رمز الدولة، مثال:\n*.checknumber 2126xxxxxxxx*\nEnglish: *.checknumber <number>*')
   await m.react('🔍').catch(() => {})
   try {
     const res = await race(conn.onWhatsApp(num), 20000, 'onWhatsApp')
@@ -34,7 +34,7 @@ let handler = async (m, { conn, text }) => {
     return m.reply('❌ تعذّر التحقق من الرقم (' + ((e && e.message) || 'خطأ') + '). حاول بعد قليل.')
   }
 }
-handler.help = ['تحقق_رقم', 'checknumber']
+handler.help = ["checknumber"]
 handler.tags = ['airich']
-handler.command = /^(checknumber|تحقق_رقم)$/i
+handler.command = /^(checknumber)$/i
 export default handler
