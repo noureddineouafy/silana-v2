@@ -1,10 +1,43 @@
+import fs from 'node:fs'
+import crypto from 'node:crypto'
+import path from 'node:path'
+import os from 'node:os'
+
+// Cross-bot claim: if two bots share a group, only one sends the game.
+// Set SILANA_CLAIMS_DIR to a shared folder when running two instances.
+function claimOnce(m, name) {
+	try {
+		let id = String((m.key && m.key.id) || '').replace(/[^A-Za-z0-9_-]/g, '')
+		if (!id) id = crypto.createHash('sha1').update('chat:' + m.chat + '|sender:' + m.sender + '|' + name).digest('hex')
+		const dir = path.join(process.env.SILANA_CLAIMS_DIR || path.join(os.tmpdir(), 'silana-claims'), name)
+		fs.mkdirSync(dir, { recursive: true })
+		try {
+			fs.mkdirSync(path.join(dir, id))
+			return true
+		} catch (e) {
+			try {
+				const st = fs.statSync(path.join(dir, id))
+				if (Date.now() - st.mtimeMs > 15 * 60 * 1000) {
+					fs.rmdirSync(path.join(dir, id))
+					fs.mkdirSync(path.join(dir, id))
+					return true
+				}
+			} catch (e2) {}
+			return false
+		}
+	} catch (e) {
+		return true
+	}
+}
+
 let handler = async (m, { conn, command }) => {
+	if (!claimOnce(m, 'dino')) return // the other bot already claimed this message
 	const html = `<style>*{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}</style>
 <body style="margin:0;background:transparent;font-family:Arial,sans-serif;color:#eee;touch-action:manipulation;cursor:pointer">
 <div style="width:100%;max-width:620px;margin:auto;padding:16px;box-sizing:border-box">
 <div style="background:rgba(255,255,255,.06);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.15);border-radius:16px;overflow:hidden;box-shadow:0 8px 32px rgba(0,0,0,.35)">
 <div style="padding:18px 20px;border-bottom:1px solid rgba(255,255,255,.12);display:flex;justify-content:space-between;align-items:center">
-<div><div style="font-size:11px;letter-spacing:1.5px;color:rgba(255,255,255,.45)">NIXEL DINO</div><div style="font-size:21px;font-weight:bold;color:#fff">Dino Runner</div></div>
+<div><div style="font-size:11px;letter-spacing:1.5px;color:rgba(255,255,255,.45)">SILANA DINO</div><div style="font-size:21px;font-weight:bold;color:#fff">Dino Runner</div></div>
 <div style="text-align:right"><div id="score" style="font-size:18px;font-weight:bold;color:#fff;text-shadow:0 0 10px rgba(108,92,231,.85);transition:transform .15s">00000</div><div id="best" style="font-size:10px;color:rgba(255,255,255,.4);margin-top:2px">BEST 00000</div></div>
 </div>
 <div style="padding:18px">
@@ -186,6 +219,23 @@ reset();
 requestAnimationFrame(loop);
 </script></body>`;
 
+// .dino2: same game as an HTML document card
+// ("Dino Runner / 8.2 kB · Web content"); tapping opens WhatsApp's
+// Web content viewer with the playable tap-to-jump game.
+if (command === 'dino2') {
+	const buf = Buffer.from(html)
+	const sent = await Promise.race([
+		conn.sendMessage(m.chat, {
+			document: buf,
+			mimetype: 'text/html',
+			fileName: 'Dino Runner.html'
+		}, { quoted: m }),
+		new Promise((_, rej) => setTimeout(() => rej(new Error('dino2 send timeout')), 30000))
+	])
+	console.log(`[dino2] document sent to ${m.chat} text/html ${buf.length} bytes ${sent?.key?.id || ''}`)
+	return
+}
+
 const item = {
   __typename: "GenAIaeacdsnwHtmlPrimitive",
   payload: html,
@@ -195,9 +245,10 @@ const item = {
 await new AIRich(conn)
 .addSection(AIRich.newLayout('Single', item))
 .send(m.chat, { bypassDownload: false })
+console.log(`[dino] AIRich game sent to ${m.chat}`)
 };
 
-handler.help = handler.command = ["dino"];
+handler.help = handler.command = ["dino", "dino2"];
 handler.tags = ['games'];
 handler.owner = false;
 
