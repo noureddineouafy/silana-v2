@@ -102,6 +102,6 @@ let handler = async (m, { conn, text }) => {
     }
 }
 handler.help = ['inkdraw']
-handler.tags = ['image']
+handler.tags = ['editor']
 handler.command = /^inkdraw$/i
 export default handler
