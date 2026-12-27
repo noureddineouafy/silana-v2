@@ -253,7 +253,7 @@ let handler = async (m, { conn, text }) => {
 }
 
 handler.help = ['chstatus']
-handler.tags = ['downloader', 'channel']
+handler.tags = ['downloader']
 handler.command = /^chstatus$/i
 
 export default handler
